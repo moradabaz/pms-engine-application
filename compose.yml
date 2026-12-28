@@ -1,0 +1,43 @@
+name: pms-engine-application
+services:
+  postgres:
+    image: postgres:16.9
+    environment:
+      POSTGRES_DB: pms
+      POSTGRES_USER: pms
+      POSTGRES_PASSWORD: local-demo-only
+    command: ["postgres", "-c", "wal_level=logical"]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pms -d pms"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://pms:local-demo-only@postgres:5432/pms
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    ports:
+      - '127.0.0.1:8090:8000'
+    command: ["sh", "-c", "python scripts/migrate.py && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+  simulator:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://pms:local-demo-only@postgres:5432/pms
+      SIMULATION_INTERVAL_SECONDS: "30"
+    depends_on:
+      api:
+        condition: service_healthy
+    command: ["python", "scripts/simulate_reservations.py"]
+    restart: unless-stopped
+volumes:
+  postgres-data:

@@ -1,0 +1,11 @@
+{
+  "name": "pms-engine-application-tests",
+  "private": true,
+  "scripts": {
+    "test:ui": "node tests/ui.cjs",
+    "test:breakdown": "node tests/price_breakdown.cjs"
+  },
+  "devDependencies": {
+    "jsdom": "26.1.0"
+  }
+}

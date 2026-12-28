@@ -1,0 +1,59 @@
+services:
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.6.1
+    profiles: [cdc]
+    environment:
+      ZOOKEEPER_CLIENT_PORT: '2181'
+      ZOOKEEPER_TICK_TIME: '2000'
+      KAFKA_HEAP_OPTS: '-Xms128m -Xmx256m'
+  kafka:
+    image: confluentinc/cp-kafka:7.6.1
+    profiles: [cdc]
+    depends_on: [zookeeper]
+    environment:
+      KAFKA_BROKER_ID: '1'
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: '1'
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'true'
+      KAFKA_HEAP_OPTS: '-Xms256m -Xmx512m'
+      KAFKA_LOG_RETENTION_HOURS: '48'
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ['CMD', 'kafka-broker-api-versions', '--bootstrap-server', 'kafka:29092']
+      interval: 5s
+      timeout: 5s
+      retries: 36
+  kafka-connect:
+    build:
+      context: .
+      dockerfile: infra/connect/Dockerfile
+    profiles: [cdc]
+    depends_on:
+      kafka: {condition: service_healthy}
+      api: {condition: service_healthy}
+    environment:
+      BOOTSTRAP_SERVERS: kafka:29092
+      GROUP_ID: pms-connect-group
+      CONFIG_STORAGE_TOPIC: pms_connect_configs
+      OFFSET_STORAGE_TOPIC: pms_connect_offsets
+      STATUS_STORAGE_TOPIC: pms_connect_statuses
+      CONFIG_STORAGE_REPLICATION_FACTOR: '1'
+      OFFSET_STORAGE_REPLICATION_FACTOR: '1'
+      STATUS_STORAGE_REPLICATION_FACTOR: '1'
+      KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      KAFKA_HEAP_OPTS: '-Xms256m -Xmx512m'
+  connect-init:
+    build: .
+    profiles: [cdc]
+    depends_on:
+      kafka-connect: {condition: service_started}
+    volumes:
+      - ./infra/connect/connector.json:/app/infra/connect/connector.json:ro
+    command: ['python', 'scripts/register_connector.py']
+    restart: on-failure
+volumes:
+  kafka-data:

@@ -1,0 +1,190 @@
+services:
+  api:
+    environment:
+      PMS_DYNAMODB_ENDPOINT: http://localstack:4566
+      AWS_DEFAULT_REGION: eu-west-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+  engine-topics:
+    image: confluentinc/cp-kafka:7.6.1
+    profiles: [engine]
+    depends_on:
+      kafka: {condition: service_healthy}
+    volumes:
+      - ./scripts/create_engine_topics.sh:/scripts/create_engine_topics.sh:ro
+    entrypoint: ['/bin/sh', '/scripts/create_engine_topics.sh']
+  localstack:
+    image: localstack/localstack:3.4
+    profiles: [engine]
+    environment:
+      SERVICES: kinesis,s3,dynamodb,dynamodbstreams
+      AWS_DEFAULT_REGION: eu-west-1
+      KINESIS_PROVIDER: kinesalite
+      PERSISTENCE: '1'
+    volumes:
+      - localstack-data:/var/lib/localstack
+      - ./vendor/pms-price-engine/infra/localstack/init-aws.sh:/etc/localstack/init/ready.d/init-aws.sh:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'awslocal dynamodb describe-table --table-name price_decision >/dev/null 2>&1 && awslocal s3api head-bucket --bucket pms-iceberg >/dev/null 2>&1']
+      interval: 10s
+      timeout: 10s
+      retries: 30
+  market-ingestor:
+    image: infra-market-ingestor:latest
+    build:
+      context: ./vendor/pms-price-engine
+      dockerfile: services/market-ingestor/Dockerfile
+    profiles: [kinesis]
+    depends_on:
+      localstack: {condition: service_healthy}
+    environment:
+      MARKET_INGESTOR_KINESIS_ENDPOINT_URL: http://localstack:4566
+      MARKET_INGESTOR_TICK_INTERVAL_SECONDS: "5"
+      MARKET_INGESTOR_FORECAST_DAYS: "30"
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+    restart: unless-stopped
+  kinesis-kafka-bridge:
+    image: infra-kinesis-kafka-bridge:latest
+    build:
+      context: ./vendor/pms-price-engine
+      dockerfile: services/kinesis-kafka-bridge/Dockerfile
+    profiles: [kinesis]
+    depends_on:
+      localstack: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+    environment:
+      BRIDGE_KINESIS_ENDPOINT_URL: http://localstack:4566
+      BRIDGE_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+    restart: unless-stopped
+  market-kafka-simulator:
+    image: infra-kinesis-kafka-bridge:latest
+    build:
+      context: ./vendor/pms-price-engine
+      dockerfile: services/kinesis-kafka-bridge/Dockerfile
+    profiles: [engine]
+    depends_on:
+      kafka: {condition: service_healthy}
+      engine-topics: {condition: service_completed_successfully}
+    environment:
+      PYTHONPATH: /app/libs/shared-schemas/src:/app/services/market-ingestor/src
+      KAFKA_BOOTSTRAP: kafka:29092
+    volumes:
+      - ./scripts/demo_market_to_kafka.py:/scripts/demo_market_to_kafka.py:ro
+    entrypoint: ['/app/.venv/bin/python', '/scripts/demo_market_to_kafka.py']
+    restart: unless-stopped
+  checkpoint-init:
+    image: alpine:3.20
+    profiles: [engine]
+    user: '0'
+    volumes:
+      - flink-checkpoints:/checkpoints
+    entrypoint: ['/bin/sh', '-c', 'chown 9999:9999 /checkpoints']
+  flink-jobmanager:
+    image: pms-flink-pyflink:2.3.0
+    build:
+      context: ./vendor/pms-price-engine
+      dockerfile: streaming/flink-jobs/Dockerfile
+    profiles: [engine]
+    command: jobmanager
+    depends_on:
+      localstack: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      checkpoint-init: {condition: service_completed_successfully}
+    volumes:
+      - flink-checkpoints:/checkpoints
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        jobmanager.memory.process.size: 1024m
+        s3.endpoint: http://localstack:4566
+        s3.path.style.access: true
+        s3.access-key: test
+        s3.secret-key: test
+      FLINK_JOB_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      FLINK_JOB_KAFKA_CONSUMER_GROUP_ID: pms-price-rebuild-1
+      FLINK_JOB_DYNAMODB_ENDPOINT_URL: http://localstack:4566
+      FLINK_JOB_S3_ENDPOINT_URL: http://localstack:4566
+      FLINK_JOB_CHECKPOINT_STORAGE_PATH: file:///checkpoints/price-engine
+      FLINK_JOB_PARALLELISM: '1'
+      MARKET_PULSE_JOB_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      MARKET_PULSE_JOB_KAFKA_CONSUMER_GROUP_ID: pms-market-rebuild-1
+      MARKET_PULSE_JOB_DYNAMODB_ENDPOINT_URL: http://localstack:4566
+      MARKET_PULSE_JOB_S3_ENDPOINT_URL: http://localstack:4566
+      MARKET_PULSE_JOB_CHECKPOINT_STORAGE_PATH: file:///checkpoints/market-pulse
+      MARKET_PULSE_JOB_PARALLELISM: '1'
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -sf http://localhost:8081/overview >/dev/null']
+      interval: 10s
+      timeout: 5s
+      retries: 30
+  flink-taskmanager:
+    image: pms-flink-pyflink:2.3.0
+    profiles: [engine]
+    command: taskmanager
+    depends_on:
+      flink-jobmanager: {condition: service_healthy}
+    volumes:
+      - flink-checkpoints:/checkpoints
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        taskmanager.numberOfTaskSlots: 2
+        taskmanager.memory.process.size: 2048m
+        s3.endpoint: http://localstack:4566
+        s3.path.style.access: true
+        s3.access-key: test
+        s3.secret-key: test
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+  flink-submit:
+    image: pms-flink-pyflink:2.3.0
+    profiles: [engine]
+    depends_on:
+      flink-jobmanager: {condition: service_healthy}
+      flink-taskmanager: {condition: service_started}
+      kafka-connect: {condition: service_started}
+      engine-topics: {condition: service_completed_successfully}
+    entrypoint: ['/bin/bash', '/scripts/submit_flink_jobs.sh']
+    volumes:
+      - ./scripts/submit_flink_jobs.sh:/scripts/submit_flink_jobs.sh:ro
+    environment:
+      FLINK_JOB_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      FLINK_JOB_KAFKA_CONSUMER_GROUP_ID: pms-price-rebuild-1
+      FLINK_JOB_DYNAMODB_ENDPOINT_URL: http://localstack:4566
+      FLINK_JOB_S3_ENDPOINT_URL: http://localstack:4566
+      FLINK_JOB_CHECKPOINT_STORAGE_PATH: file:///checkpoints/price-engine
+      FLINK_JOB_PARALLELISM: '1'
+      MARKET_PULSE_JOB_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      MARKET_PULSE_JOB_KAFKA_CONSUMER_GROUP_ID: pms-market-rebuild-1
+      MARKET_PULSE_JOB_DYNAMODB_ENDPOINT_URL: http://localstack:4566
+      MARKET_PULSE_JOB_S3_ENDPOINT_URL: http://localstack:4566
+      MARKET_PULSE_JOB_CHECKPOINT_STORAGE_PATH: file:///checkpoints/market-pulse
+      MARKET_PULSE_JOB_PARALLELISM: '1'
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+    restart: on-failure
+  lakehouse-consumer:
+    image: infra-lakehouse-consumer:latest
+    build:
+      context: ./vendor/pms-price-engine
+      dockerfile: services/lakehouse-consumer/Dockerfile
+    profiles: [history]
+    depends_on:
+      localstack: {condition: service_healthy}
+    environment:
+      LAKEHOUSE_CONSUMER_DYNAMODB_ENDPOINT_URL: http://localstack:4566
+      LAKEHOUSE_CONSUMER_S3_ENDPOINT_URL: http://localstack:4566
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+    volumes:
+      - lakehouse-catalog:/data/catalog
+    restart: unless-stopped
+volumes:
+  localstack-data:
+  lakehouse-catalog:
+  flink-checkpoints:

@@ -1,0 +1,21 @@
+const {JSDOM, VirtualConsole} = require('jsdom');
+const assert = require('assert');
+(async()=>{
+ const errors=[];const virtualConsole=new VirtualConsole();virtualConsole.on('jsdomError', e=>errors.push(e.message));
+ const dom=await JSDOM.fromURL('http://127.0.0.1:8090/', {runScripts:'dangerously',resources:'usable',pretendToBeVisual:true,virtualConsole,beforeParse(window){window.pendingRequests=0;window.fetch=async(url,options)=>{window.pendingRequests++;try{return await fetch(new URL(url,window.location.href),options)}finally{window.pendingRequests--}}}});
+ const wait=async fn=>{for(let i=0;i<100;i++){if(fn())return;await new Promise(r=>setTimeout(r,50))}throw Error('Timed out waiting for UI')};
+ await wait(()=>dom.window.document.querySelectorAll('#pms-home-prices .pms-price-row').length===10);
+ const doc=dom.window.document;assert.equal(doc.documentElement.lang,'en');assert(doc.body.textContent.includes('Apartment portfolio'));
+ doc.querySelector('.pms-nav[data-screen="calendar"]').click();
+ await wait(()=>doc.querySelectorAll('#pms-calendar-rows tr').length===10);
+ assert.equal(doc.querySelectorAll('#pms-calendar-rows .pms-day').length,70);
+ assert(doc.querySelectorAll('#pms-calendar-rows .pms-reserved').length>0);
+ doc.querySelector('#pms-calendar-rows .pms-reserved').click();assert.equal(doc.querySelector('#pms-night-detail').hidden,false);assert.equal(doc.querySelector('#pms-cancel-reservation').hidden,false);
+ doc.querySelector('.pms-nav[data-screen="rules"]').click();assert.equal(doc.querySelector('#pms-rules').hidden,false);assert(doc.querySelector('#pms-override-form'));assert(doc.querySelector('#pms-override-expiry'));
+ await new Promise(r=>setTimeout(r,500));
+ await wait(()=>dom.window.pendingRequests===0);
+ await new Promise(r=>setTimeout(r,50));
+ assert.equal(doc.querySelector('#pms-error').textContent,'');
+ console.log('OK: English UI, navigation, 10 × 7 grid, simulated reservations and details');
+ dom.window.close();
+})().catch(err=>{console.error(err);process.exit(1)});
