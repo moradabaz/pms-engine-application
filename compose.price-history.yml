@@ -1,0 +1,28 @@
+# Opt-in only: build the pinned upstream Flink image before this overlay.
+# Deploying this image replaces the running jobs and requires a recovery plan.
+services:
+  flink-jobmanager:
+    image: pms-platform-flink-history:0.1
+    build:
+      context: .
+      dockerfile: infra/flink/Dockerfile
+  flink-taskmanager:
+    image: pms-platform-flink-history:0.1
+  flink-submit:
+    image: pms-platform-flink-history:0.1
+    environment:
+      PMS_PRICE_HISTORY_TOPIC: price-decision-events.v1
+  payment-replay-mirror:
+    image: pms-platform-history:0.1
+    profiles: [payment-replay]
+    depends_on:
+      kafka: {condition: service_healthy}
+    environment:
+      PMS_KAFKA_BOOTSTRAP: kafka:29092
+      PMS_PAYMENT_SOURCE_TOPIC: payment-events.v1
+      PMS_PAYMENT_REPLAY_TOPIC: price-engine-payment-replay.v1
+      PMS_PAYMENT_REPLAY_START_OFFSET: ${PMS_PAYMENT_REPLAY_START_OFFSET:-0}
+    volumes:
+      - ./scripts/mirror_payment_events.py:/scripts/mirror_payment_events.py:ro
+    command: ['/app/.venv/bin/python', '/scripts/mirror_payment_events.py']
+    restart: unless-stopped

@@ -1,0 +1,10 @@
+# Build with an additional `engine` context containing the pinned source.
+FROM python:3.11-slim
+COPY --from=ghcr.io/astral-sh/uv:0.11.28 /uv /uvx /usr/local/bin/
+WORKDIR /app
+COPY --from=engine / /app/
+COPY infra/engine/uv.lock /app/uv.lock
+RUN uv sync --frozen --package lakehouse-consumer && \
+    uv pip install --python /app/.venv/bin/python 'psycopg[binary]==3.2.9' 'kafka-python==2.2.3'
+COPY infra/history/run_postgres_catalog.py infra/history/kafka_consumer.py /app/pms-history/
+CMD ["/app/.venv/bin/python", "/app/pms-history/run_postgres_catalog.py"]

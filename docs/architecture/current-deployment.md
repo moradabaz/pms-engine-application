@@ -1,6 +1,6 @@
 # Current demo deployment
 
-This diagram records the integration experiment, not a production architecture. As of the last local check, ten service containers were running. One-shot setup containers are excluded. The real S3 bucket exists but has no active history writer.
+This diagram records the local integration experiment, not a production deployment. The live stack has twelve service containers; one-shot setup containers are excluded. The real S3 bucket is in the approved personal AWS account. The macOS LaunchAgents are host processes, not containers.
 
 ```mermaid
 flowchart LR
@@ -12,30 +12,46 @@ flowchart LR
     kafka[(Kafka container)]
     zoo[ZooKeeper container]
     market[Synthetic market publisher container]
+    mirror[Payment replay mirror container]
     jm[Flink JobManager container]
     tm[Flink TaskManager container]
     checkpoint[(Local checkpoint volume)]
     localstack[LocalStack container]
     dynamo[(Emulated DynamoDB)]
-    consumer[History consumer: stopped]
-    s3[(Real S3: provisioned, not connected)]
+    consumer[History consumer container]
+    s3[(Real S3 / Iceberg)]
+    renew[macOS renewal LaunchAgent]
+    backup[macOS daily backup LaunchAgent]
+    sts[AWS STS / scoped role]
 
     browser -->|Calendar, apartments, reservations, rules| api
     api <-->|Portfolio, stays, costs, rules| postgres
     simulator -->|Synthetic stays and cancellations| postgres
     postgres -->|Changes to PMS records| debezium
     debezium -->|CDC events| kafka
+    kafka -->|payment-events.v1| mirror
+    mirror -->|price-engine-payment-replay.v1| kafka
     zoo <--> |Broker coordination| kafka
     market -->|Synthetic market observations| kafka
     kafka -->|PMS and market events| tm
-    jm -->|Schedules pricing and five-minute metrics jobs| tm
+    jm -->|Schedules pricing and five-minute metrics| tm
     jm <--> checkpoint
     tm <--> checkpoint
-    tm -->|Price decisions and five-minute windows| dynamo
+    tm -->|Current prices and five-minute windows| dynamo
     dynamo --- localstack
     api -->|Current prices and market windows| dynamo
-    dynamo -.->|Streams: currently broken| consumer
-    consumer -.->|Not connected| s3
+    tm -->|Price decisions| kafka
+    kafka -->|Decision log| consumer
+    consumer <-->|Iceberg catalog and offsets| postgres
+    consumer -->|Iceberg data and metadata| s3
+    renew -->|Assume role| sts
+    renew -->|Replace temporary session| consumer
+    backup -->|Read consistent PostgreSQL dump| postgres
+    backup -->|Write and verify backup| s3
 ```
 
-The market publisher reuses the upstream generator but bypasses Kinesis because the local Kinesis subprocess exhausted memory. This does not validate the original Kinesis path. `RUNNING` Flink jobs and the API's configured feed status do not prove that prices are current or that all data are present. The API withholds decisions older than five minutes or known to use a mismatched strategy or manual override; this is only a partial safeguard. See [the local runbook](../runbooks/local.md) for recovery findings and constraints.
+The producer writes DynamoDB first and Kafka second; they are not one atomic transaction. Kafka retention is bounded. The host LaunchAgent checks every five minutes and renews the one-hour role session when at most twenty minutes remain. It depends on a logged-in macOS user, Docker Desktop, valid source profile credentials, network access and a running AWS service. It does not configure EC2 credentials. A second agent checks for a verified PostgreSQL backup at least every 24 hours; S3 expires current backup objects after seven days. See the [recovery runbook](../runbooks/history-recovery.md) for verified scenarios and outstanding limits.
+
+The market publisher reuses the upstream generator but bypasses Kinesis because the local Kinesis subprocess exhausted memory. It publishes today plus 30 future nights, with an eight-second tick (about 248 seconds to revisit each night). The payment replay topic is seeded after the price job checkpoints its broadcast configuration; the mirror continues copying new payment events from the exact snapshot offset. A mirror crash after publish and before offset commit can replay a payment; the price job keys cost lines by event ID. `RUNNING` Flink jobs and the API's configured feed status do not prove that prices are current or all data are present. The API withholds decisions older than five minutes or known to use mismatched strategy or manual override; this is only a partial safeguard.
+
+An isolated cold-rebuild rehearsal restored PostgreSQL from the verified S3 backup, recreated Debezium and Kafka, rebuilt prices for all 30 apartments, rendered the English calendar, and wrote a test decision to an isolated LocalStack Iceberg bucket. The restored catalog also read the pre-existing history from real S3. The active demo now has fresh prices for all 30 apartments. This rehearsal does not prove recovery after loss of the Mac: Kafka, LocalStack and Flink savepoints remain on local Docker volumes, and there is no off-host backup for those states.

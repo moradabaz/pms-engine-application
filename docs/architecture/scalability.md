@@ -9,13 +9,13 @@ flowchart LR
     API --> DDB[(DynamoDB)]
     PG --> CDC[Debezium]
     CDC --> K[Kafka]
-    Market[Market simulator] --> Bridge[Kinesis and Kafka bridge]
-    Bridge --> K
+    Market[Market simulator] --> K
     K --> Flink[Pricing engine in Flink]
     Flink --> DDB
-    DDB --> Streams[DynamoDB Streams]
-    Streams --> Consumer[History consumer]
+    Flink -->|Price decision log| K
+    K --> Consumer[History consumer]
     Consumer --> S3[(S3 / Iceberg)]
+    Consumer <--> PG
 ```
 
 PostgreSQL owns availability, reservations, agreed rates, costs, strategies and overrides. Debezium captures `pms.reservation`; an adapter emits the engine contract. DynamoDB stores current recommendations by apartment and night. The calendar combines both sources and identifies pending or stale prices. The manager may override a price below the calculated minimum; the UI must identify the exception and retain its author and date.
@@ -39,5 +39,5 @@ Measure from the committed PostgreSQL change or incoming market event until the 
 - Monitor age of pending work, time to visible price, Kafka lag, retained PostgreSQL WAL, DynamoDB throttling, per-segment coverage and booking latency.
 - The current engine keeps at most 500 apartments per market segment and evicts the oldest entry above that limit. An additional Flink worker alone does not split a single segment key. Test a 501-apartment segment and decide how to repartition before exceeding the limit.
 - Test expiry and edits of rules without relying on a new market event, replays and out-of-order cancellation, tenant and period allocation of costs, and manual exceptions below the calculated floor.
-- DynamoDB Streams to S3/Iceberg is the proposed demo history path. Streams retention is limited to 24 hours. If every decision must be recoverable after a longer outage, decide retention and recovery targets and use a durable decision log as the source for both sinks.
+- Price decisions are written to Kafka and consumed into S3/Iceberg; DynamoDB stores current prices. The Kafka topic is limited by both time and size, and the two writes are not atomic. Outages exceeding retained offsets require reconciliation; scaling and longer-term durability remain open.
 - Run a normal-load test, a concentrated burst and a restart with backlog. Measure screen latency, booking latency, coverage, recovery time, CPU, memory and disk before sizing EC2. Concurrency, event rates and recovery objectives for initial production remain to be decided.

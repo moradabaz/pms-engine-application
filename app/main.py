@@ -1,6 +1,6 @@
 """PMS demo API. Tenant selection is a demo convenience, not authentication."""
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 import os
 
@@ -112,6 +112,22 @@ def price_matches_current_settings(item, current_strategy_version, current_overr
         return False
     if current_strategy_version is None or calculation.get('pricing_strategy_version') != current_strategy_version:
         return False
+    # The upstream floor formula divides by (1 - percentage costs - target
+    # margin). A non-positive denominator cannot produce a safe floor.
+    # This display guard does not replace input validation or engine fixes.
+    try:
+        rate = Decimal(str(item['cost_inputs']['p']))
+        margin = Decimal(str(calculation['target_margin']))
+        floor = Decimal(str(calculation['profitable_floor_eur']))
+        suggested = Decimal(str(item['output']['suggested_price_eur']))
+        if not all(x.is_finite() for x in (rate, margin, floor, suggested)):
+            return False
+        if min(rate, margin, floor, suggested) < 0 or rate + margin >= 1:
+            return False
+        if not calculation.get('manual_override') and suggested < floor:
+            return False
+    except (KeyError, ValueError, TypeError, InvalidOperation):
+        return False
     applied = calculation.get('manual_override')
     if current_override is None:
         return applied is None
@@ -119,10 +135,11 @@ def price_matches_current_settings(item, current_strategy_version, current_overr
         return False
     try:
         return (Decimal(str(applied['override_price_eur'])) == current_override['override_price_eur']
+                and suggested == current_override['override_price_eur']
                 and applied['reason'] == current_override['reason']
                 and applied['authorized_by'] == current_override['authorized_by']
                 and datetime.fromisoformat(applied['valid_until'].replace('Z', '+00:00')) == current_override['valid_until'])
-    except (KeyError, ValueError, TypeError):
+    except (KeyError, ValueError, TypeError, InvalidOperation):
         return False
 
 
@@ -146,7 +163,7 @@ def calendar(property_manager_id: int = Query(gt=0), start: date = Query(), nigh
     prices = {}
     if endpoint and ids:
         dynamo = boto3.resource('dynamodb', endpoint_url=endpoint, region_name=os.getenv('AWS_DEFAULT_REGION', 'eu-west-1'))
-        table = dynamo.Table('price_decision')
+        table = dynamo.Table(os.getenv('PMS_PRICE_TABLE', 'price_decision'))
         try:
             for apartment_id in ids:
                 query = {'KeyConditionExpression': Key('apartment_id').eq(apartment_id) &

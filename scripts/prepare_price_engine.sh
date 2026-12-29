@@ -11,3 +11,9 @@ if [ -n "$(git -C "$engine_dir" status --porcelain)" ]; then
   exit 1
 fi
 git -C "$engine_dir" checkout --detach "$revision"
+lock_file="$(dirname "$engine_dir")/../infra/engine/uv.lock"
+if [ -e "$engine_dir/uv.lock" ] && ! cmp -s "$lock_file" "$engine_dir/uv.lock"; then
+  echo 'The price engine checkout contains a different uv.lock; refusing to overwrite it.' >&2
+  exit 1
+fi
+cp "$lock_file" "$engine_dir/uv.lock"

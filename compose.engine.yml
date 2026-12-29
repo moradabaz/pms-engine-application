@@ -71,6 +71,7 @@ services:
     environment:
       PYTHONPATH: /app/libs/shared-schemas/src:/app/services/market-ingestor/src
       KAFKA_BOOTSTRAP: kafka:29092
+      MARKET_SIMULATOR_TICK_INTERVAL_SECONDS: "8"
     volumes:
       - ./scripts/demo_market_to_kafka.py:/scripts/demo_market_to_kafka.py:ro
     entrypoint: ['/app/.venv/bin/python', '/scripts/demo_market_to_kafka.py']
@@ -104,10 +105,11 @@ services:
         s3.access-key: test
         s3.secret-key: test
       FLINK_JOB_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-      FLINK_JOB_KAFKA_CONSUMER_GROUP_ID: pms-price-rebuild-1
+      FLINK_JOB_KAFKA_CONSUMER_GROUP_ID: pms-price-rebuild-live-20261229
+      FLINK_JOB_PAYMENT_EVENTS_TOPIC: price-engine-payment-replay.v1
       FLINK_JOB_DYNAMODB_ENDPOINT_URL: http://localstack:4566
       FLINK_JOB_S3_ENDPOINT_URL: http://localstack:4566
-      FLINK_JOB_CHECKPOINT_STORAGE_PATH: file:///checkpoints/price-engine
+      FLINK_JOB_CHECKPOINT_STORAGE_PATH: file:///checkpoints/price-engine-payment-replay
       FLINK_JOB_PARALLELISM: '1'
       MARKET_PULSE_JOB_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       MARKET_PULSE_JOB_KAFKA_CONSUMER_GROUP_ID: pms-market-rebuild-1
@@ -152,18 +154,22 @@ services:
     entrypoint: ['/bin/bash', '/scripts/submit_flink_jobs.sh']
     volumes:
       - ./scripts/submit_flink_jobs.sh:/scripts/submit_flink_jobs.sh:ro
+      - flink-checkpoints:/checkpoints
     environment:
       FLINK_JOB_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-      FLINK_JOB_KAFKA_CONSUMER_GROUP_ID: pms-price-rebuild-1
+      FLINK_JOB_KAFKA_CONSUMER_GROUP_ID: pms-price-rebuild-live-20261229
+      FLINK_JOB_PAYMENT_EVENTS_TOPIC: price-engine-payment-replay.v1
       FLINK_JOB_DYNAMODB_ENDPOINT_URL: http://localstack:4566
       FLINK_JOB_S3_ENDPOINT_URL: http://localstack:4566
-      FLINK_JOB_CHECKPOINT_STORAGE_PATH: file:///checkpoints/price-engine
+      FLINK_JOB_CHECKPOINT_STORAGE_PATH: file:///checkpoints/price-engine-payment-replay
+      FLINK_JOB_RESTORE_SAVEPOINT: ${FLINK_JOB_RESTORE_SAVEPOINT:-}
       FLINK_JOB_PARALLELISM: '1'
       MARKET_PULSE_JOB_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       MARKET_PULSE_JOB_KAFKA_CONSUMER_GROUP_ID: pms-market-rebuild-1
       MARKET_PULSE_JOB_DYNAMODB_ENDPOINT_URL: http://localstack:4566
       MARKET_PULSE_JOB_S3_ENDPOINT_URL: http://localstack:4566
       MARKET_PULSE_JOB_CHECKPOINT_STORAGE_PATH: file:///checkpoints/market-pulse
+      MARKET_PULSE_JOB_RESTORE_SAVEPOINT: ${MARKET_PULSE_JOB_RESTORE_SAVEPOINT:-}
       MARKET_PULSE_JOB_PARALLELISM: '1'
       AWS_ACCESS_KEY_ID: test
       AWS_SECRET_ACCESS_KEY: test

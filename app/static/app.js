@@ -3,7 +3,7 @@ const esc=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>
 const money=value=>new Intl.NumberFormat('en-GB',{style:'currency',currency:'EUR',minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(value));
 const at=s=>new Date(s+'T00:00:00Z');
 const add=(s,n)=>{const d=at(s);d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
-const today=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10)};
+const today=()=>{const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Madrid',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const part=type=>parts.find(p=>p.type===type).value;return `${part('year')}-${part('month')}-${part('day')}`};
 const fmt=(s,options)=>new Intl.DateTimeFormat('en-GB',{...options,timeZone:'UTC'}).format(at(s));
 const screens={home:'Overview',apartments:'Apartments',calendar:'Calendar',metrics:'Metrics & profitability',rules:'Pricing rules',assistant:'Ask AI',explanation:'Price explanation'};
 let screen='home',offset=0,data=null,overview=null,allNight=[],selectedUnit=null,selectedDay=null,sequence=0,explanationContext=null;

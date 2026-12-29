@@ -1,17 +1,25 @@
 # Experimental overlay. Start only with temporary AWS credentials and after
-# DynamoDB Streams recovery has been verified; see docs/runbooks/local.md.
+# Kafka history readiness has been verified; see docs/runbooks/local.md.
 services:
   lakehouse-consumer:
+    image: pms-platform-history:0.1
+    build:
+      context: .
+      dockerfile: infra/history/Dockerfile
+      additional_contexts:
+        engine: ./vendor/pms-price-engine
     profiles: [history]
+    command: ['/app/.venv/bin/python', '/app/pms-history/kafka_consumer.py']
     environment:
       LAKEHOUSE_CONSUMER_DYNAMODB_ENDPOINT_URL: http://localstack:4566
       LAKEHOUSE_CONSUMER_S3_ENDPOINT_URL:
       LAKEHOUSE_CONSUMER_ICEBERG_WAREHOUSE: s3://${PMS_HISTORY_BUCKET:?Provide an approved history bucket}/warehouse
       LAKEHOUSE_CONSUMER_AWS_REGION: ${PMS_HISTORY_REGION:-eu-west-1}
+      PMS_KAFKA_BOOTSTRAP: kafka:29092
+      PMS_PRICE_HISTORY_TOPIC: price-decision-events.v1
+      PMS_HISTORY_FLUSH_SECONDS: ${PMS_HISTORY_FLUSH_SECONDS:-30}
+      PMS_ICEBERG_CATALOG_URL: ${PMS_ICEBERG_CATALOG_URL:?Provide the PostgreSQL catalog URL}
+      PMS_HISTORY_CREDENTIAL_EXPIRATION: ${PMS_HISTORY_CREDENTIAL_EXPIRATION:-}
       AWS_ACCESS_KEY_ID: ${PMS_HISTORY_ACCESS_KEY_ID:?Temporary credentials required}
       AWS_SECRET_ACCESS_KEY: ${PMS_HISTORY_SECRET_ACCESS_KEY:?Temporary credentials required}
       AWS_SESSION_TOKEN: ${PMS_HISTORY_SESSION_TOKEN:?Temporary credentials required}
-    volumes:
-      - aws-history-catalog:/data/catalog
-volumes:
-  aws-history-catalog:

@@ -81,20 +81,18 @@ data "aws_iam_policy_document" "consumer_access" {
   }
 }
 
-data "aws_caller_identity" "current" {}
-
 data "aws_iam_policy_document" "consumer_trust" {
   statement {
     actions = ["sts:AssumeRole"]
     principals {
       type        = "AWS"
-      identifiers = [data.aws_caller_identity.current.arn]
+      identifiers = [var.history_trusted_principal_arn]
     }
   }
 }
 
 resource "aws_iam_role" "consumer" {
-  name_prefix          = "pms-demo-history-"
+  name                 = "pms-demo-history-writer"
   assume_role_policy   = data.aws_iam_policy_document.consumer_trust.json
   description          = "Demo history writer with access limited to its S3 warehouse"
   max_session_duration = 3600
@@ -104,4 +102,36 @@ resource "aws_iam_role_policy" "consumer" {
   name   = "warehouse-access"
   role   = aws_iam_role.consumer.id
   policy = data.aws_iam_policy_document.consumer_access.json
+}
+
+# Only PostgreSQL demo backups expire. Iceberg data/metadata and history test
+# prefixes are deliberately outside these filters.
+resource "aws_s3_bucket_lifecycle_configuration" "history_backups" {
+  bucket     = aws_s3_bucket.history.id
+  depends_on = [aws_s3_bucket_versioning.history]
+
+  rule {
+    id     = "expire-pms-postgres-backups"
+    status = "Enabled"
+    filter {
+      prefix = "warehouse/backups/postgres/"
+    }
+    expiration {
+      days = 7
+    }
+    noncurrent_version_expiration {
+      noncurrent_days = 1
+    }
+  }
+
+  rule {
+    id     = "remove-expired-pms-backup-delete-markers"
+    status = "Enabled"
+    filter {
+      prefix = "warehouse/backups/postgres/"
+    }
+    expiration {
+      expired_object_delete_marker = true
+    }
+  }
 }
