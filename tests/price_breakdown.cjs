@@ -2,7 +2,11 @@ const {JSDOM} = require('jsdom');
 const assert = require('assert');
 const fs = require('fs');
 const html = fs.readFileSync('app/static/index.html', 'utf8');
-const script = fs.readFileSync('app/static/app.js', 'utf8');
+const script = ['format.js', 'explanation.js', 'app.js']
+  .map(name => fs.readFileSync(`app/static/${name}`, 'utf8')
+    .replace(/^import .*;\n/gm, '')
+    .replace(/^export /gm, ''))
+  .join('\n');
 const tomorrow = new Date(Date.now() - new Date().getTimezoneOffset() * 60000 + 86400000).toISOString().slice(0, 10);
 const next = new Date(Date.parse(tomorrow + 'T00:00:00Z') + 86400000).toISOString().slice(0,10);
 const apartment = {apartment_id:'A-1', name:'Test apartment', city:'Barcelona', neighborhood:'Gràcia', latitude:41.4, longitude:2.16};
