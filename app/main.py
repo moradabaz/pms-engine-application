@@ -20,3 +20,11 @@ for router in (health_router, portfolio_router, calendar_router, analytics_route
 @app.get('/')
 def index():
     return FileResponse(Path(__file__).parent / 'static/index.html')
+
+
+@app.get('/{screen}')
+def screen_route(screen: str):
+    if screen not in {'home', 'apartments', 'calendar', 'metrics', 'rules', 'assistant', 'explanation'}:
+        from fastapi import HTTPException
+        raise HTTPException(404, 'Page not found')
+    return FileResponse(Path(__file__).parent / 'static/index.html')

@@ -236,3 +236,52 @@ html,body{margin:0;min-height:100%;background:#f3f6f7}#pms-cartera{min-height:10
 #pms-cartera .pms-explain-technical { padding:14px 16px; margin:12px 0; }
 #pms-cartera .pms-explain-technical summary { cursor:pointer; font-size:13px; font-weight:700; color:#1b655d; }
 
+
+/* Revenue management visual system */
+#pms-cartera {
+  --pms-bg: #f5f7f9;
+  --pms-surface: #fff;
+  --pms-rail: #111d32;
+  --pms-rail-text: #dce5f2;
+  --pms-rail-muted: #9aa9c1;
+  --pms-rail-active: #1d3760;
+  --pms-text: #17243a;
+  --pms-muted: #69778c;
+  --pms-border: #e0e6ee;
+  --pms-green: #14877f;
+  --pms-green-soft: #e4f4f1;
+  --pms-blue: #3067d5;
+  --pms-blue-soft: #eaf0ff;
+  --pms-orange: #b8791d;
+  --pms-orange-soft: #fbf1dc;
+  --pms-purple-soft: #f0edff;
+  --pms-purple: #7359b8;
+  --pms-negative: #b84545;
+  --pms-key-focus: #3067d5;
+  --pms-shadow: transparent;
+  color-scheme: light;
+  font-family: Inter, "Helvetica Neue", Arial, sans-serif;
+  letter-spacing: 0;
+}
+#pms-cartera h1, #pms-cartera h2 { letter-spacing: -.025em; }
+#pms-cartera h1 { font-size: clamp(23px, 2.8vw, 30px); font-weight: 680; }
+#pms-cartera h2 { font-size: 15px; font-weight: 650; }
+#pms-cartera .pms-stat, #pms-cartera .pms-panel { border-radius: 6px; box-shadow: none; }
+#pms-cartera .pms-mark { background: #dce8ff; color: #234b9a; border-radius: 5px; }
+#pms-cartera .pms-nav { border-radius: 5px; }
+#pms-cartera .pms-nav[aria-current="page"] { color: #fff; }
+#pms-cartera .pms-price-row { grid-template-columns: 29px minmax(0,1fr) max-content 48px; }
+#pms-cartera .pms-price-row .pms-value { color: var(--pms-blue); font-variant-numeric: tabular-nums; }
+#pms-cartera .pms-button-primary { background: var(--pms-blue); border-color: var(--pms-blue); }
+#pms-cartera .pms-live { color: var(--pms-green); background: var(--pms-green-soft); }
+#pms-cartera .pms-calendar-table td { min-width: 76px; }
+
+#pms-cartera .pms-property-comparison { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:12px 0 8px; }
+#pms-cartera .pms-property-comparison > div { display:grid; gap:4px; padding:9px 10px; border:1px solid var(--pms-border); border-radius:5px; background:var(--pms-bg); }
+#pms-cartera .pms-property-comparison span, #pms-cartera .pms-history-head span { color:var(--pms-muted); font-size:10px; }
+#pms-cartera .pms-property-comparison strong { color:var(--pms-text); font-size:14px; font-variant-numeric:tabular-nums; }
+#pms-cartera .pms-price-history { margin:8px 0 10px; border:1px solid var(--pms-border); border-radius:5px; overflow:hidden; }
+#pms-cartera .pms-history-head { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; border-bottom:1px solid var(--pms-border); }
+#pms-cartera .pms-history-head h3 { margin:0; font-size:11px; font-weight:650; }
+#pms-cartera .pms-history-empty { display:grid; place-items:center; min-height:94px; color:var(--pms-muted); font-size:11px; background:repeating-linear-gradient(to bottom,transparent 0,transparent 30px,var(--pms-border) 31px,transparent 32px); }
+@media (max-width:640px) { #pms-cartera .pms-property-comparison { grid-template-columns:1fr; } }
