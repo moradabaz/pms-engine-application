@@ -1,5 +1,5 @@
 """DynamoDB reads used by the PMS presentation layer."""
-from datetime import timedelta
+from datetime import datetime, timedelta
 import os
 import boto3
 from boto3.dynamodb.conditions import Key
@@ -35,5 +35,20 @@ def market_windows(segments):
     for segment in segments:
         key = f"{segment['city']}/{segment['neighborhood']}|{segment['property_type']}|{segment['bedrooms']}"
         response = pulse.query(KeyConditionExpression=Key('segment_key').eq(key), ScanIndexForward=False, Limit=12)
-        result.append({**segment, 'windows': response.get('Items', [])})
+        windows = response.get('Items', [])
+        recent = windows[:3]
+        average = None
+        if len(recent) == 3 and all('sample_size_total' in row for row in recent):
+            ends = [datetime.fromisoformat(row['window_end'].replace('Z', '+00:00'))
+                    for row in recent]
+            contiguous = all(ends[i] == ends[i + 1] + timedelta(minutes=5)
+                             for i in range(2))
+            total_weight = sum(float(row['sample_size_total']) for row in recent)
+            if contiguous and total_weight > 0:
+                average = sum(float(row['avg_price_eur']) * float(row['sample_size_total'])
+                              for row in recent) / total_weight
+        result.append({**segment, 'windows': windows,
+                       'average_15m_eur': average,
+                       'average_15m_window_end': recent[0].get('window_end') if average is not None else None,
+                       'average_15m_sample_size': sum(int(row['sample_size_total']) for row in recent) if average is not None else None})
     return result

@@ -4,7 +4,7 @@ from app.infrastructure.postgres import db
 
 def load_calendar(property_manager_id, start, end, offset):
     with db() as conn:
-        units = conn.execute('''SELECT a.apartment_id, a.name, a.latitude, a.longitude, s.city, s.neighborhood
+        units = conn.execute('''SELECT a.apartment_id, a.name, a.latitude, a.longitude, s.city, s.neighborhood, s.property_type, s.bedrooms
             FROM pms.accommodation a JOIN public.apartment_market_segments s USING (apartment_id)
             WHERE a.property_manager_id=%s ORDER BY a.apartment_id LIMIT 10 OFFSET %s''', (property_manager_id, offset)).fetchall()
         total = conn.execute('SELECT count(*) AS total FROM pms.accommodation WHERE property_manager_id=%s', (property_manager_id,)).fetchone()['total']
