@@ -11,7 +11,7 @@ Run this checklist before starting, stopping, restarting, deploying, replaying e
 - [ ] **Check Kafka input and consumer progress.** Inspect topic partition counts, earliest retained offsets, log-end offsets, committed offsets and lag for market signals, bookings, canonical payments, replay payments and configuration topics. A group at zero lag can still be missing data if the topic's earliest retained offset has advanced. Confirm the payment replay mirror is running and its group is committing progress. Do not reset offsets or recreate a topic as a troubleshooting shortcut.
 - [ ] **Check current prices end to end.** Query today's calendar for both portfolios and confirm every expected apartment has a current price. Confirm decision timestamps are within the API freshness limit (five minutes) and sample a DynamoDB item. `pricing_connected=true` alone does not mean prices exist or are fresh.
 - [ ] **Check cold history progress.** Confirm the price-history projector and S3 consumer are running. Compare Kafka's price-decision log-end offset with the PostgreSQL Iceberg offset; verify it is advancing and there is no retention gap. Check temporary AWS credential renewal and S3 access without printing credential values.
-- [ ] **Check resource headroom.** Record `docker stats --no-stream`, container limits, host memory pressure and restart counts. At 80% of a configured memory limit, investigate before adding load; at 90%, do not start a replay or other memory-intensive operation until headroom is restored.
+- [ ] **Check resource headroom.** Take three `docker stats --no-stream` samples over 60 seconds; record CPU, memory, process count and restart count per container. At 80% of a memory limit, investigate before adding load; at 90%, stop producers/replays and do not continue a memory-intensive operation. Treat CPU above 150% for one container across two samples or above 300% combined for two minutes as a warning. At 500% combined or 90% memory, pause market/payment producers; if the load does not fall within a minute, stop the stack. CPU percentages can exceed 100% because Docker reports use across cores, so compare repeated samples rather than one spike.
 - [ ] **Capture recovery markers before disruption.** Before restarting or replacing Flink, record fresh savepoint paths and confirm the referenced checkpoint volume is mounted. Preserve Kafka, PostgreSQL and checkpoint volumes. Do not combine a restart with an offset reset unless a reviewed rebuild procedure explicitly requires it.
 - [ ] **Make the decision explicit.** Proceed only when the checks pass or the known exception has a documented, bounded recovery plan. If a check fails, keep the system unchanged, capture bounded logs/metrics, identify the failing stage, and then choose a recovery action.
 
@@ -33,6 +33,11 @@ docker exec pms-engine-application-kafka-1 \
   kafka-consumer-groups --bootstrap-server kafka:29092 \
   --describe --group pms-price-rebuild-live-v2
 
+docker inspect pms-engine-application-payment-replay-mirror-1 \
+  --format 'status={{.State.Status}} restarts={{.RestartCount}} exit={{.State.ExitCode}} oomKilled={{.State.OOMKilled}}'
+
+docker logs --since 5m --tail 60 pms-engine-application-payment-replay-mirror-1
+
 docker exec pms-engine-application-flink-jobmanager-1 \
   curl -fsS http://localhost:8081/jobs/overview
 
@@ -40,6 +45,8 @@ curl -fsS 'http://127.0.0.1:8090/api/calendar?property_manager_id=1&start=YYYY-M
 ```
 
 Use the current date for `YYYY-MM-DD`, repeat the calendar query for the other portfolio and inspect the returned prices and timestamps. These commands are starting points; use the actual container names and group IDs from the active deployment. Never paste output containing credentials or tokens into logs, tickets or chat.
+
+The mirror uses manual partition assignment, so Kafka may report no active group member even while the process is healthy. Check that the container is `running`, its log says which source offset it is tailing, its restart count is stable, and the committed source offset advances after a new payment. Compare both source and target earliest/log-end offsets; a caught-up group cannot restore records that retention already deleted.
 
 ## Incident found during the 2026-12-30 check
 
