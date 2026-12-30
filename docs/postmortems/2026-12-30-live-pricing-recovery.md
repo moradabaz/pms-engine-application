@@ -40,5 +40,6 @@ The payment mirror also had an independent code defect. `scripts/mirror_payment_
 ## Remaining work
 
 - The full stack is stopped. A new preflight is required before starting it again.
+- The recovered v2 job's last completed checkpoint was `file:/checkpoints/price-engine-payment-replay/b01d26bb18c8df05c05f3dec6fa11284/chk-12`. The emergency stack stop did not take a stop-with-savepoint for this job, and restoring from that automatic checkpoint has not been verified. Do not assume a plain Compose restart restores the keyed pricing state; use a controlled configuration-first rebuild if the state cannot be restored and verified.
 - At shutdown, the cold-history consumer's PostgreSQL offset was 157,532 while `price-decision-events.v1` was at 160,537, a backlog of 3,005 records. The container had restarted 17 times. S3 catch-up and consumer stability were not verified after the pricing repair.
 - The 279% LocalStack CPU and near-limit memory spike was not isolated to one internal LocalStack service. Recheck resource use after a controlled restart and limit market replay/load if it recurs.
