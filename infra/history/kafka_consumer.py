@@ -32,11 +32,13 @@ def postgres_uri():
     return uri.replace('postgresql+psycopg://', 'postgresql://', 1)
 
 
-def validate_offset(stored, beginning, end):
+def validate_offset(stored, beginning, end, allow_retained_start=False):
     """Return the next offset or stop if the retained log cannot cover it."""
     if stored is None:
         if beginning != 0:
-            raise RuntimeError('History cannot start: Kafka retention already removed earlier records')
+            if not allow_retained_start:
+                raise RuntimeError('History cannot start: Kafka retention already removed earlier records')
+            LOG.warning('Starting new history consumer at retained Kafka offset %s; earlier events need a source backfill', beginning)
         return beginning
     if stored < beginning:
         raise RuntimeError('History gap: Kafka removed records before the stored checkpoint')
@@ -94,6 +96,7 @@ def main():
     bootstrap = os.getenv('PMS_KAFKA_BOOTSTRAP', 'kafka:29092')
     batch_size = int(os.getenv('PMS_HISTORY_BATCH_SIZE', '1000'))
     flush_seconds = float(os.getenv('PMS_HISTORY_FLUSH_SECONDS', '30'))
+    allow_retained_start = os.getenv('PMS_HISTORY_ALLOW_RETAINED_START', '').lower() == 'true'
     if not 1 <= batch_size <= 5000 or not 1 <= flush_seconds <= 300:
         raise ValueError('History batch size or flush interval is outside the demo limits')
     settings = ConsumerSettings()
@@ -128,7 +131,9 @@ def main():
         consumer.assign([partition])
         beginning = consumer.beginning_offsets([partition])[partition]
         end = consumer.end_offsets([partition])[partition]
-        next_offset = validate_offset(read_progress(conn, name, topic, 0), beginning, end)
+        next_offset = validate_offset(
+            read_progress(conn, name, topic, 0), beginning, end, allow_retained_start
+        )
         consumer.seek(partition, next_offset)
         if args.check:
             print(f'Kafka history readiness OK: topic={topic} partition=0 next_offset={next_offset}')

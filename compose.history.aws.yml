@@ -3,6 +3,7 @@
 services:
   lakehouse-consumer:
     image: pms-platform-history:0.1
+    mem_limit: 768m
     build:
       context: .
       dockerfile: infra/history/Dockerfile
@@ -10,6 +11,9 @@ services:
         engine: ./vendor/pms-price-engine
     profiles: [history]
     command: ['/app/.venv/bin/python', '/app/pms-history/kafka_consumer.py']
+    volumes:
+      - ./infra/history/kafka_consumer.py:/app/pms-history/kafka_consumer.py:ro
+      - ./scripts/backfill_price_decisions_to_kafka.py:/scripts/backfill_price_decisions_to_kafka.py:ro
     environment:
       LAKEHOUSE_CONSUMER_DYNAMODB_ENDPOINT_URL: http://localstack:4566
       LAKEHOUSE_CONSUMER_S3_ENDPOINT_URL:
@@ -17,7 +21,9 @@ services:
       LAKEHOUSE_CONSUMER_AWS_REGION: ${PMS_HISTORY_REGION:-eu-west-1}
       PMS_KAFKA_BOOTSTRAP: kafka:29092
       PMS_PRICE_HISTORY_TOPIC: price-decision-events.v1
-      PMS_HISTORY_FLUSH_SECONDS: ${PMS_HISTORY_FLUSH_SECONDS:-30}
+      PMS_PRICE_HISTORY_CONSUMER: ${PMS_PRICE_HISTORY_CONSUMER:-pms-price-history}
+      PMS_HISTORY_ALLOW_RETAINED_START: ${PMS_HISTORY_ALLOW_RETAINED_START:-false}
+      PMS_HISTORY_FLUSH_SECONDS: ${PMS_HISTORY_FLUSH_SECONDS:-5}
       PMS_ICEBERG_CATALOG_URL: ${PMS_ICEBERG_CATALOG_URL:?Provide the PostgreSQL catalog URL}
       PMS_HISTORY_CREDENTIAL_EXPIRATION: ${PMS_HISTORY_CREDENTIAL_EXPIRATION:-}
       AWS_ACCESS_KEY_ID: ${PMS_HISTORY_ACCESS_KEY_ID:?Temporary credentials required}

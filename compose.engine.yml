@@ -1,4 +1,19 @@
 services:
+  price-history-projector:
+    build: .
+    mem_limit: 256m
+    profiles: [engine]
+    depends_on:
+      api: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      engine-topics: {condition: service_completed_successfully}
+    environment:
+      DATABASE_URL: postgresql://pms:local-demo-only@postgres:5432/pms
+      PMS_KAFKA_BOOTSTRAP: kafka:29092
+      PMS_PRICE_HISTORY_TOPIC: price-decision-events.v1
+      PMS_PRICE_HISTORY_PROJECTION_GROUP: pms-ui-price-history-v1
+    command: ["python", "scripts/project_price_history.py"]
+    restart: unless-stopped
   api:
     environment:
       PMS_DYNAMODB_ENDPOINT: http://localstack:4566

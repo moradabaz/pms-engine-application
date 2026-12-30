@@ -19,6 +19,9 @@ def main():
     parser.add_argument('--region', default='eu-west-1')
     parser.add_argument('--role-arn')
     parser.add_argument('--allow-user-session', action='store_true')
+    parser.add_argument('--consumer-name', default='pms-price-history')
+    parser.add_argument('--allow-retained-start', action='store_true',
+                        help='Start a new consumer at Kafka beginning after explicit source backfill')
     parser.add_argument('--skip-build', action='store_true', help='Use the existing image without contacting image registries')
     args = parser.parse_args()
     if bool(args.role_arn) == args.allow_user_session:
@@ -33,7 +36,9 @@ def main():
     # or AWS session is made by the readiness check.
     build_env = os.environ.copy()
     build_env.update(PMS_HISTORY_BUCKET='build-placeholder', PMS_HISTORY_ACCESS_KEY_ID='test',
-                     PMS_HISTORY_SECRET_ACCESS_KEY='test', PMS_HISTORY_SESSION_TOKEN='test')
+                     PMS_HISTORY_SECRET_ACCESS_KEY='test', PMS_HISTORY_SESSION_TOKEN='test',
+                     PMS_PRICE_HISTORY_CONSUMER=args.consumer_name,
+                     PMS_HISTORY_ALLOW_RETAINED_START=str(args.allow_retained_start).lower())
     if args.skip_build:
         if subprocess.call(['docker', 'image', 'inspect', 'pms-platform-history:0.1'], cwd=root, env=build_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) != 0:
             raise SystemExit('History consumer not started: local image missing')
@@ -55,7 +60,9 @@ def main():
                PMS_HISTORY_ACCESS_KEY_ID=credentials['AccessKeyId'],
                PMS_HISTORY_SECRET_ACCESS_KEY=credentials['SecretAccessKey'],
                PMS_HISTORY_SESSION_TOKEN=credentials['SessionToken'],
-               PMS_HISTORY_CREDENTIAL_EXPIRATION=credentials['Expiration'])
+               PMS_HISTORY_CREDENTIAL_EXPIRATION=credentials['Expiration'],
+               PMS_PRICE_HISTORY_CONSUMER=args.consumer_name,
+               PMS_HISTORY_ALLOW_RETAINED_START=str(args.allow_retained_start).lower())
     print(f"Starting history consumer with temporary credentials expiring at {credentials['Expiration']}", flush=True)
     sys.exit(subprocess.call(compose + ['up', '--no-deps', '-d', 'lakehouse-consumer'], cwd=root, env=env))
 

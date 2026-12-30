@@ -58,7 +58,8 @@ def main():
         env = os.environ.copy()
         env['PMS_ICEBERG_CATALOG_URL'] = CATALOG
         command = [sys.executable, str(ROOT / 'scripts/start_aws_history.py'), '--profile', args.profile,
-                   '--bucket', args.bucket, '--role-arn', args.role_arn, '--skip-build']
+                   '--bucket', args.bucket, '--role-arn', args.role_arn, '--skip-build',
+                   '--consumer-name', 'pms-price-history-cold-v2', '--allow-retained-start']
         print(f'{now.isoformat()} Renewing the history session.', flush=True)
         result = subprocess.run(command, cwd=ROOT, env=env, timeout=240)
         if result.returncode:

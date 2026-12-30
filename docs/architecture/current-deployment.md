@@ -6,6 +6,7 @@ This diagram records the local integration experiment, not a production deployme
 flowchart LR
     browser[Browser / property manager]
     api[API and UI container]
+    projection[Price history projection container]
     simulator[Reservation simulator container]
     postgres[(PostgreSQL container)]
     debezium[Kafka Connect and Debezium container]
@@ -42,6 +43,8 @@ flowchart LR
     api -->|Current prices and market windows| dynamo
     tm -->|Price decisions| kafka
     kafka -->|Decision log| consumer
+    kafka -->|Recent decisions for UI| projection
+    projection -->|Apartment/night chart projection| postgres
     consumer <-->|Iceberg catalog and offsets| postgres
     consumer -->|Iceberg data and metadata| s3
     renew -->|Assume role| sts
@@ -50,8 +53,8 @@ flowchart LR
     backup -->|Write and verify backup| s3
 ```
 
-The producer writes DynamoDB first and Kafka second; they are not one atomic transaction. Kafka retention is bounded. The host LaunchAgent checks every five minutes and renews the one-hour role session when at most twenty minutes remain. It depends on a logged-in macOS user, Docker Desktop, valid source profile credentials, network access and a running AWS service. It does not configure EC2 credentials. A second agent checks for a verified PostgreSQL backup at least every 24 hours; S3 expires current backup objects after seven days. See the [recovery runbook](../runbooks/history-recovery.md) for verified scenarios and outstanding limits.
+The producer writes DynamoDB first and Kafka second; they are not one atomic transaction. A 930-row DynamoDB snapshot was validated and published to the history topic, then merged to S3/Iceberg. Kafka retention is bounded and serves as a temporary recovery buffer; the cold writer's checkpoint was verified at the topic end after this seed. The API chart uses a recent PostgreSQL projection. The host LaunchAgent checks every five minutes and renews the one-hour role session when at most twenty minutes remain. It depends on a logged-in macOS user, Docker Desktop, valid source profile credentials, network access and a running AWS service. It does not configure EC2 credentials. A second agent checks for a verified PostgreSQL backup at least every 24 hours; S3 expires current backup objects after seven days. See the [recovery runbook](../runbooks/history-recovery.md) for verified scenarios and outstanding limits.
 
 The market publisher reuses the upstream generator but bypasses Kinesis because the local Kinesis subprocess exhausted memory. It publishes today plus 30 future nights, with an eight-second tick (about 248 seconds to revisit each night). The payment replay topic is seeded after the price job checkpoints its broadcast configuration; the mirror continues copying new payment events from the exact snapshot offset. A mirror crash after publish and before offset commit can replay a payment; the price job keys cost lines by event ID. `RUNNING` Flink jobs and the API's configured feed status do not prove that prices are current or all data are present. The API withholds decisions older than five minutes or known to use mismatched strategy or manual override; this is only a partial safeguard.
 
-An isolated cold-rebuild rehearsal restored PostgreSQL from the verified S3 backup, recreated Debezium and Kafka, rebuilt prices for all 30 apartments, rendered the English calendar, and wrote a test decision to an isolated LocalStack Iceberg bucket. The restored catalog also read the pre-existing history from real S3. The active demo now has fresh prices for all 30 apartments. This rehearsal does not prove recovery after loss of the Mac: Kafka, LocalStack and Flink savepoints remain on local Docker volumes, and there is no off-host backup for those states.
+An isolated cold-rebuild rehearsal restored PostgreSQL from the verified S3 backup, recreated Debezium and Kafka, rebuilt prices for all 30 apartments, rendered the English calendar, and wrote a test decision to an isolated LocalStack Iceberg bucket. The restored catalog also read the pre-existing history from real S3. During the 2026-12-30 validation, Kafka and Flink inputs were advancing but the final pricing sink emitted no new decisions; the 930 DynamoDB rows were stale, so the API correctly withheld them as current prices. This live-pricing issue remains open. The rehearsal does not prove recovery after loss of the Mac: Kafka, LocalStack and Flink savepoints remain on local Docker volumes, and there is no off-host backup for those states.

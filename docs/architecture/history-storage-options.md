@@ -1,6 +1,6 @@
 # Price history: source options after the LocalStack Streams failure
 
-Status: architect decision required before changing the approved DynamoDB Streams → S3 path. The current S3 bucket is real; no DynamoDB table has been provisioned in AWS.
+Status: the architect selected LocalStack DynamoDB for hot state and Kafka → Iceberg/S3 for cold price history. The approved personal S3 bucket is real; no DynamoDB table has been provisioned in AWS.
 
 ## Findings
 
@@ -16,4 +16,10 @@ As a *hypothetical* cost sensitivity example only, if 36 successful writes/secon
 2. **LocalStack DynamoDB, durable Kafka price decisions → S3.** Keep DynamoDB as the current-price read model, but publish each pricing decision to a retained Kafka topic and build history from that durable log. This changes the approved history source, requires changes and tests in the price engine, and does not make the single-host Kafka setup production-available. The retained log enables a controlled replay within its retention period.
 3. **LocalStack DynamoDB Streams → real S3 as a demo only.** Recreate the emulated stream while preserving the previous volume, reduce load, and disclose that history may have gaps. This is closest to the approved topology but cannot honestly be accepted as reliable history or production-ready without fixing the emulator and testing longer runs and recovery.
 
-The architect selected the Kafka log with LocalStack DynamoDB and real S3. Terraform has created a scoped writer role; the demo consumer is active. The Iceberg catalog and offsets use the platform PostgreSQL schema `iceberg_catalog`. An isolated catalog backup has been restored against real S3, while full host recovery and coordinated production backups remain open.
+The architect selected the Kafka log with LocalStack DynamoDB and real S3. Terraform created a scoped writer role. New price decisions go to `price-decision-events.v1`; the S3 consumer merges them into Iceberg and PostgreSQL tracks the acknowledged offset. The API has a separate, idempotent PostgreSQL projection for recent apartment charts. A one-time scan validated and published 930 current DynamoDB decisions as the cold seed; the S3 consumer persisted 930 decisions and caught up to Kafka offset 157148. This seed is a point-in-time state per apartment/night, not a series of prior price changes.
+
+Kafka is a transient buffer with a 24-hour/2-GiB safety retention. The operational target is for the Iceberg writer to acknowledge the topic end and remain caught up; records remain available in the buffer for short recovery windows. Its default Iceberg batch flush interval is five seconds. Delivery is at least once and merges are keyed by `decision_id`. Because the old consumer checkpoint was behind the retained Kafka beginning, the new cold consumer uses a versioned checkpoint and an explicit retained-start after the 930-row source validation; the old checkpoint is preserved. Earlier Kafka events outside retention cannot be reconstructed from these 930 current rows.
+
+This first cold path covers price decisions. Five-minute market windows remain in DynamoDB for the hot dashboard; bookings, costs and other PMS CDC topics are not yet landed in S3 for cold metrics. Add those datasets before claiming a complete analytical history for dbt/MetricFlow.
+
+An isolated catalog backup has been restored against real S3, while full host recovery and coordinated production backups remain open.
