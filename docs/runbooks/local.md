@@ -1,5 +1,7 @@
 # Local operations
 
+Before operating the connected pricing stack, complete the [price pipeline preflight](price-pipeline-preflight.md). It requires checking all services, Flink progress, Kafka lag, current-price freshness, S3 history progress and memory headroom before any restart or replay.
+
 Steps 1–6 describe the base PMS stack only. For the connected pricing and real-S3 history deployment, consult [history recovery](history-recovery.md) before stopping or recreating services; the base-only commands do not restore the full demo.
 
 1. Run `docker compose up --build -d --wait` from the repository root.
