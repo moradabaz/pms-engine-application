@@ -20,7 +20,7 @@ services:
     environment:
       PMS_KAFKA_BOOTSTRAP: kafka:29092
       PMS_PAYMENT_SOURCE_TOPIC: payment-events.v1
-      PMS_PAYMENT_REPLAY_TOPIC: price-engine-payment-replay.v1
+      PMS_PAYMENT_REPLAY_TOPIC: price-engine-payment-replay-live.v2
       PMS_PAYMENT_REPLAY_START_OFFSET: ${PMS_PAYMENT_REPLAY_START_OFFSET:-0}
     volumes:
       - ./scripts/mirror_payment_events.py:/scripts/mirror_payment_events.py:ro

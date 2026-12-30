@@ -120,8 +120,8 @@ services:
         s3.access-key: test
         s3.secret-key: test
       FLINK_JOB_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-      FLINK_JOB_KAFKA_CONSUMER_GROUP_ID: pms-price-rebuild-live-20261229
-      FLINK_JOB_PAYMENT_EVENTS_TOPIC: price-engine-payment-replay.v1
+      FLINK_JOB_KAFKA_CONSUMER_GROUP_ID: pms-price-rebuild-live-v2
+      FLINK_JOB_PAYMENT_EVENTS_TOPIC: price-engine-payment-replay-live.v2
       FLINK_JOB_DYNAMODB_ENDPOINT_URL: http://localstack:4566
       FLINK_JOB_S3_ENDPOINT_URL: http://localstack:4566
       FLINK_JOB_CHECKPOINT_STORAGE_PATH: file:///checkpoints/price-engine-payment-replay
@@ -172,8 +172,8 @@ services:
       - flink-checkpoints:/checkpoints
     environment:
       FLINK_JOB_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-      FLINK_JOB_KAFKA_CONSUMER_GROUP_ID: pms-price-rebuild-live-20261229
-      FLINK_JOB_PAYMENT_EVENTS_TOPIC: price-engine-payment-replay.v1
+      FLINK_JOB_KAFKA_CONSUMER_GROUP_ID: pms-price-rebuild-live-v2
+      FLINK_JOB_PAYMENT_EVENTS_TOPIC: price-engine-payment-replay-live.v2
       FLINK_JOB_DYNAMODB_ENDPOINT_URL: http://localstack:4566
       FLINK_JOB_S3_ENDPOINT_URL: http://localstack:4566
       FLINK_JOB_CHECKPOINT_STORAGE_PATH: file:///checkpoints/price-engine-payment-replay

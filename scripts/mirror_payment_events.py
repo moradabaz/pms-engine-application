@@ -6,7 +6,7 @@ from kafka.structs import OffsetAndMetadata
 
 bootstrap = os.getenv('PMS_KAFKA_BOOTSTRAP', 'kafka:29092')
 source = os.getenv('PMS_PAYMENT_SOURCE_TOPIC', 'payment-events.v1')
-target = os.getenv('PMS_PAYMENT_REPLAY_TOPIC', 'price-engine-payment-replay.v1')
+target = os.getenv('PMS_PAYMENT_REPLAY_TOPIC', 'price-engine-payment-replay-live.v2')
 start = int(os.environ['PMS_PAYMENT_REPLAY_START_OFFSET'])
 group = os.getenv('PMS_PAYMENT_MIRROR_GROUP', 'pms-payment-replay-mirror-v1')
 partition = TopicPartition(source, 0)
@@ -23,7 +23,11 @@ try:
         for batch in consumer.poll(timeout_ms=1000, max_records=500).values():
             for record in batch:
                 producer.send(target, key=record.key, value=record.value).get(timeout=30)
-                consumer.commit({partition: OffsetAndMetadata(record.offset + 1, None)})
+                consumer.commit({
+                    partition: OffsetAndMetadata(
+                        record.offset + 1, None, record.leader_epoch
+                    )
+                })
 except KeyboardInterrupt:
     pass
 finally:
