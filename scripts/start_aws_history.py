@@ -19,11 +19,14 @@ def main():
     parser.add_argument('--region', default='eu-west-1')
     parser.add_argument('--role-arn')
     parser.add_argument('--allow-user-session', action='store_true')
-    parser.add_argument('--consumer-name', default='pms-price-history')
+    parser.add_argument('--consumer-name', default='pms-price-history-bronze-v1')
+    parser.add_argument('--batch-size', type=int, default=1500)
     parser.add_argument('--allow-retained-start', action='store_true',
                         help='Start a new consumer at Kafka beginning after explicit source backfill')
     parser.add_argument('--skip-build', action='store_true', help='Use the existing image without contacting image registries')
     args = parser.parse_args()
+    if not 1 <= args.batch_size <= 5000:
+        parser.error('--batch-size must be between 1 and 5000')
     if bool(args.role_arn) == args.allow_user_session:
         parser.error('Choose exactly one of --role-arn or --allow-user-session')
     if not os.environ.get('PMS_ICEBERG_CATALOG_URL'):
@@ -38,6 +41,7 @@ def main():
     build_env.update(PMS_HISTORY_BUCKET='build-placeholder', PMS_HISTORY_ACCESS_KEY_ID='test',
                      PMS_HISTORY_SECRET_ACCESS_KEY='test', PMS_HISTORY_SESSION_TOKEN='test',
                      PMS_PRICE_HISTORY_CONSUMER=args.consumer_name,
+                     PMS_HISTORY_BATCH_SIZE=str(args.batch_size),
                      PMS_HISTORY_ALLOW_RETAINED_START=str(args.allow_retained_start).lower())
     if args.skip_build:
         if subprocess.call(['docker', 'image', 'inspect', 'pms-platform-history:0.1'], cwd=root, env=build_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) != 0:
@@ -45,7 +49,7 @@ def main():
     elif subprocess.call(compose + ['build', 'lakehouse-consumer'], cwd=root, env=build_env) != 0:
         raise SystemExit('History consumer not started: image build failed')
     check = compose + ['run', '--rm', '--no-deps', 'lakehouse-consumer',
-                       '/app/.venv/bin/python', '/app/pms-history/kafka_consumer.py', '--check']
+                       '/app/.venv/bin/python', '/app/pms-history/bronze_consumer.py', '--check']
     if subprocess.call(check, cwd=root, env=build_env) != 0:
         raise SystemExit('History consumer not started: Kafka/PostgreSQL readiness check failed')
     command = ['aws', '--profile', args.profile, 'sts']
@@ -62,6 +66,7 @@ def main():
                PMS_HISTORY_SESSION_TOKEN=credentials['SessionToken'],
                PMS_HISTORY_CREDENTIAL_EXPIRATION=credentials['Expiration'],
                PMS_PRICE_HISTORY_CONSUMER=args.consumer_name,
+               PMS_HISTORY_BATCH_SIZE=str(args.batch_size),
                PMS_HISTORY_ALLOW_RETAINED_START=str(args.allow_retained_start).lower())
     print(f"Starting history consumer with temporary credentials expiring at {credentials['Expiration']}", flush=True)
     sys.exit(subprocess.call(compose + ['up', '--no-deps', '-d', 'lakehouse-consumer'], cwd=root, env=env))
