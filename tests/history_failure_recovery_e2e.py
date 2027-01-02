@@ -16,7 +16,7 @@ def main():
                 "p=KafkaProducer(bootstrap_servers='kafka:29092'); "
                 "p.send(sys.argv[1],sys.stdin.read().encode()).get(timeout=15); p.flush()")
     def put(value):
-        run(['docker', 'run', '--rm', '-i', '--network', NETWORK, 'pms-platform-history:0.1',
+        run(['docker', 'run', '--rm', '-i', '--network', NETWORK, 'pms-platform-history:0.2',
              '/app/.venv/bin/python', '-c', producer, TOPIC], data=json.dumps(value))
     base = ['docker', 'run', '-d', '--name', WORKER, '--network', NETWORK, '--memory', '768m',
             '-e', f'PMS_PRICE_HISTORY_TOPIC={TOPIC}', '-e', 'PMS_HISTORY_FLUSH_SECONDS=1', '-e', 'PMS_HISTORY_BATCH_SIZE=2',
@@ -37,14 +37,14 @@ def main():
         run(['docker','exec',S3,'awslocal','s3','mb','s3://pms-lakehouse','--region','eu-west-1'])
         failpoint = ("import os,sys; sys.path.insert(0,'/app/pms-history'); import kafka_consumer as m; "
                      "m.save_progress=lambda *args: os._exit(99); m.main()")
-        run(base + ['pms-platform-history:0.1','/app/.venv/bin/python','-c',failpoint])
+        run(base + ['pms-platform-history:0.2','/app/.venv/bin/python','-c',failpoint])
         wait(lambda:'History consumer ready' in run(['docker','logs',WORKER],check=False).stderr,'failpoint worker')
         put(item)
         wait(lambda:run(['docker','inspect','--format','{{.State.ExitCode}}',WORKER],check=False).stdout.strip()=='99','crash after S3 merge')
         checkpoint = run(['docker','exec',PG,'psql','-U','pms','-d','pms','-tAc','SELECT count(*) FROM iceberg_catalog.price_history_offsets']).stdout.strip()
         assert checkpoint == '0', f'Checkpoint unexpectedly advanced: {checkpoint}'
         run(['docker','rm','-f',WORKER])
-        run(base[:3] + ['--restart','unless-stopped'] + base[3:] + ['pms-platform-history:0.1','/app/.venv/bin/python','/app/pms-history/kafka_consumer.py'])
+        run(base[:3] + ['--restart','unless-stopped'] + base[3:] + ['pms-platform-history:0.2','/app/.venv/bin/python','/app/pms-history/kafka_consumer.py'])
         wait(lambda: count()==1, 'replay of committed Iceberg row')
         def checkpoint_is(value):
             result = run(['docker','exec',PG,'psql','-U','pms','-d','pms','-tAc','SELECT next_offset FROM iceberg_catalog.price_history_offsets'],check=False)

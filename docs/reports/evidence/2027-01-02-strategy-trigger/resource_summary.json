@@ -1,0 +1,79 @@
+{
+  "window_start": "2027-01-02 10:45:47.888956+00:00",
+  "window_end": "2027-01-02 10:53:54.900191+00:00",
+  "seconds": 487.0,
+  "samples": 69,
+  "scope": "mixed direct-strategy acceptance and savepoint upgrade; not an idle/load benchmark",
+  "cpu_mean": 45.92,
+  "cpu_max": 187.13,
+  "memory_limit_percent_max": 60.38,
+  "memory_warn_samples": 0,
+  "memory_stop_samples": 0,
+  "containers": {
+    "pms-engine-application-api-1": {
+      "cpu_mean": 1.94,
+      "cpu_max": 9.99,
+      "memory_limit_percent_max": 0.99
+    },
+    "pms-engine-application-flink-jobmanager-1": {
+      "cpu_mean": 6.28,
+      "cpu_max": 130.54,
+      "memory_limit_percent_max": 25.81
+    },
+    "pms-engine-application-flink-submit-run-2a112edb44ef": {
+      "cpu_mean": 76.81,
+      "cpu_max": 76.81,
+      "memory_limit_percent_max": 3.61
+    },
+    "pms-engine-application-flink-taskmanager-1": {
+      "cpu_mean": 8.46,
+      "cpu_max": 106.66,
+      "memory_limit_percent_max": 60.38
+    },
+    "pms-engine-application-kafka-1": {
+      "cpu_mean": 17.09,
+      "cpu_max": 93.8,
+      "memory_limit_percent_max": 6.58
+    },
+    "pms-engine-application-kafka-connect-1": {
+      "cpu_mean": 1.57,
+      "cpu_max": 12.56,
+      "memory_limit_percent_max": 5.17
+    },
+    "pms-engine-application-lakehouse-consumer-1": {
+      "cpu_mean": 0.48,
+      "cpu_max": 7.54,
+      "memory_limit_percent_max": 12.28
+    },
+    "pms-engine-application-localstack-1": {
+      "cpu_mean": 4.41,
+      "cpu_max": 37.77,
+      "memory_limit_percent_max": 12.51
+    },
+    "pms-engine-application-market-kafka-simulator-run-fcb29bcfc36c": {
+      "cpu_mean": 45.78,
+      "cpu_max": 45.78,
+      "memory_limit_percent_max": 1.06
+    },
+    "pms-engine-application-payment-replay-mirror-1": {
+      "cpu_mean": 2.04,
+      "cpu_max": 12.44,
+      "memory_limit_percent_max": 0.66
+    },
+    "pms-engine-application-postgres-1": {
+      "cpu_mean": 1.15,
+      "cpu_max": 7.1,
+      "memory_limit_percent_max": 0.47
+    },
+    "pms-engine-application-price-history-projector-1": {
+      "cpu_mean": 0.79,
+      "cpu_max": 7.48,
+      "memory_limit_percent_max": 14.61
+    },
+    "pms-engine-application-zookeeper-1": {
+      "cpu_mean": 0.18,
+      "cpu_max": 0.57,
+      "memory_limit_percent_max": 1.3
+    }
+  }
+}

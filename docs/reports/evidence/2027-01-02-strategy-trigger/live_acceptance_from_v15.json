@@ -1,0 +1,22 @@
+{
+  "status": "PASS",
+  "original_version": 15,
+  "original_parameters": {
+    "version": 15,
+    "target_margin": 0.25,
+    "competitiveness_discount": 0.04
+  },
+  "new_version": 16,
+  "update_to_price_seconds": 5.576,
+  "control_ids": [
+    "7d582b25-4e1c-44c0-a120-1516765811fd",
+    "7d582b25-4e1c-44c0-a120-1516765811fd"
+  ],
+  "without_cost_or_market_events": true,
+  "financial_rows_and_inputs_unchanged": true,
+  "control_apartment_unchanged": true,
+  "duplicate_and_older_versions_ignored": true,
+  "restored_version": 17,
+  "restore_to_price_seconds": 4.904,
+  "payment_rows_unchanged_at_exit": true
+}

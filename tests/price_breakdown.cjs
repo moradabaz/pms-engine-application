@@ -2,7 +2,7 @@ const {JSDOM} = require('jsdom');
 const assert = require('assert');
 const fs = require('fs');
 const html = fs.readFileSync('app/static/index.html', 'utf8');
-const script = ['format.js', 'explanation.js', 'app.js']
+const script = ['format.js', 'explanation.js', 'price-history.js', 'app.js']
   .map(name => fs.readFileSync(`app/static/${name}`, 'utf8')
     .replace(/^import .*;\n/gm, '')
     .replace(/^export /gm, ''))
@@ -29,6 +29,9 @@ dom.window.fetch = async path => {
   if(path==='/api/portfolios')value=[{property_manager_id:1,company_name:'Demo'}];
   else if(path.startsWith('/api/overview'))value={apartments:1,confirmed_reservations:1,cancelled_reservations:0};
   else if(path.startsWith('/api/calendar'))value={apartments:[apartment],reservations:[reservation],prices:{[`A-1|${tomorrow}`]:decision},total_apartments:1,pricing_connected:true};
+  else if(path.startsWith('/api/market-pulse'))value={connected:true,segments:[]};
+  else if(path.includes('/price-history'))value={points:[]};
+  else if(path.startsWith('/api/operational-metrics'))value={};
   else throw Error(`Unexpected request: ${path}`);
   return {ok:true,json:async()=>value};
 };

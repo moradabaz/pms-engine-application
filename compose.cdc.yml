@@ -7,6 +7,7 @@ services:
       ZOOKEEPER_TICK_TIME: '2000'
       KAFKA_HEAP_OPTS: '-Xms128m -Xmx256m'
   kafka:
+    stop_grace_period: 60s
     image: confluentinc/cp-kafka:7.6.1
     profiles: [cdc]
     depends_on: [zookeeper]

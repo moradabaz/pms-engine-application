@@ -1,21 +1,23 @@
-const {JSDOM, VirtualConsole} = require('jsdom');
-const assert = require('assert');
+const assert=require('node:assert/strict');
+const {openDemo,waitFor}=require('./ui_session.cjs');
 (async()=>{
- const errors=[];const vc=new VirtualConsole();vc.on('jsdomError',e=>errors.push(e.message));
- const dom=await JSDOM.fromURL(process.env.PMS_TEST_URL||'http://127.0.0.1:8090/',{runScripts:'dangerously',resources:'usable',pretendToBeVisual:true,virtualConsole:vc,beforeParse(w){w.fetch=(u,o)=>fetch(new URL(u,w.location.href),o)}});
- const doc=dom.window.document;
- const wait=async f=>{for(let i=0;i<200;i++){if(f())return;await new Promise(r=>setTimeout(r,50))}throw Error('Timed out waiting for live calendar')};
- const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Madrid',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
- const get=t=>parts.find(p=>p.type===t).value;const today=`${get('year')}-${get('month')}-${get('day')}`;
- await wait(()=>doc.querySelectorAll('#pms-home-prices .pms-price-row').length===10);
- doc.querySelector('.pms-nav[data-screen="calendar"]').click();
- doc.querySelector('#pms-today').click();
- const cells=()=>[...doc.querySelectorAll(`#pms-calendar-rows .pms-day[data-day="${today}"]`)];
- const check=async expected=>{await wait(()=>cells().length===expected);assert(cells().every(x=>x.querySelector('strong').textContent!=='—'),'Today has a pending price');};
- await check(10);doc.querySelector('#pms-calendar-next').click();await check(5);
- const select=doc.querySelector('#pms-portfolio');select.value='2';select.dispatchEvent(new dom.window.Event('change',{bubbles:true}));
- await check(10);doc.querySelector('#pms-calendar-next').click();await check(5);
- assert.equal(doc.querySelector('#pms-error').textContent,'');
- console.log('OK: live English calendar renders today prices or booked rates for all 30 apartments');
- dom.window.close();
-})().catch(err=>{console.error(err);process.exit(1)});
+ const session=await openDemo('http://127.0.0.1:8090/calendar');
+ try {
+  const {dom,doc}=session;
+  await waitFor(()=>doc.querySelectorAll('#pms-calendar-rows tr').length===10);
+  doc.querySelector('#pms-today').click();
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Madrid'}).format(new Date());
+  const cells=()=>[...doc.querySelectorAll(`#pms-calendar-rows .pms-day[data-day="${today}"]`)];
+  async function check(count) {
+   await waitFor(()=>cells().length===count&&cells().every(cell=>cell.querySelector('strong').textContent!=='—'));
+  }
+  await check(10);
+  doc.querySelector('#pms-calendar-next').click();await check(5);
+  const portfolio=doc.querySelector('#pms-portfolio');
+  portfolio.value='2';portfolio.dispatchEvent(new dom.window.Event('change',{bubbles:true}));
+  await check(10);
+  doc.querySelector('#pms-calendar-next').click();await check(5);
+  assert.equal(doc.querySelector('#pms-error').textContent,'');
+  console.log('PASS: today prices or agreed booking rates rendered for all 30 apartments in both portfolios');
+ } finally {await session.close()}
+})().catch(error=>{console.error(error);process.exit(1)});

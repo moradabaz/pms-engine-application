@@ -1,19 +1,19 @@
-# Opt-in only: build the pinned upstream Flink image before this overlay.
-# Deploying this image replaces the running jobs and requires a recovery plan.
+# Compatibility image selection plus the opt-in payment replay mirror.
+# Engine defaults already select the same patched image. Use scripts/demo-compose.
 services:
   flink-jobmanager:
-    image: pms-platform-flink-history:0.1
+    image: pms-platform-flink-history:0.5
     build:
       context: .
       dockerfile: infra/flink/Dockerfile
   flink-taskmanager:
-    image: pms-platform-flink-history:0.1
+    image: pms-platform-flink-history:0.5
   flink-submit:
-    image: pms-platform-flink-history:0.1
+    image: pms-platform-flink-history:0.5
     environment:
       PMS_PRICE_HISTORY_TOPIC: price-decision-events.v1
   payment-replay-mirror:
-    image: pms-platform-history:0.1
+    image: pms-platform-history:0.2
     profiles: [payment-replay]
     depends_on:
       kafka: {condition: service_healthy}

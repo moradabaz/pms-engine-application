@@ -1,0 +1,8 @@
+#!/bin/sh
+# Canonical local demo files; start only the services required by the runbook.
+set -eu
+cd "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+exec docker compose -f compose.yml -f compose.cdc.yml -f compose.engine.yml \
+  -f compose.price-history.yml --profile cdc --profile engine \
+  --profile payment-replay --profile market-simulator \
+  --profile reservation-simulator "$@"

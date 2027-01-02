@@ -113,3 +113,7 @@ The opt-in `compose.flink-memory-experiment.yml` profile was tested with both Fl
 ## Longer memory trial: interrupted
 
 The requested 30-minute follow-up stopped safely when Bronze exited with S3 `RequestTimeTooSkewed`, after 128 resource samples through 25m50s of monotonic elapsed time. Multiple UTC discontinuities prevent treating it as uninterrupted load. Memory ranged 71.09–74.32%; both jobs survived, and the 75% warning/80% stop thresholds were not reached in the samples. Recovery persisted the remaining 184 records and Kafka/Bronze matched at 238443. This supports memory headroom for the tuned demo profile but leaves long-duration end-to-end stability unvalidated. Commands and outputs: [soak log](../reports/2027-01-01-flink-memory-soak.md).
+
+## Demo configuration promoted — 2027-01-02
+
+The architect selected the tested memory distribution as the habitual demo setup. `compose.engine.yml` now sets heap 512 MiB, managed 512 MiB and network 96 MiB under the unchanged 3-GiB limit, with two slots. Runtime and submitter default to the same patched platform image. `scripts/demo-compose` fixes the standard Compose files; the former memory-experiment overlay is compatibility-only. Explicit producer startup and 75% warning / 80% load-stop remain required. This is a demo decision, not an EC2 capacity or availability claim. Subsequent acceptance evidence is in [the acceptance log](../reports/2027-01-02-first-cut-acceptance.md).

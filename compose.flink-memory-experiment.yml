@@ -1,5 +1,5 @@
-# Opt-in experiment. Restore both jobs from savepoints after recreating TM.
-# Retain the patched image by combining with compose.price-history.yml.
+# Compatibility overlay: these values are now the defaults in compose.engine.yml.
+# Existing commands may retain this file; it is no longer required.
 services:
   flink-taskmanager:
     mem_limit: 3g

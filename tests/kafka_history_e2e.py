@@ -56,7 +56,7 @@ def main():
              '-e', f'PMS_PRICE_HISTORY_TOPIC={TOPIC}', '-e', 'PMS_HISTORY_FLUSH_SECONDS=1', '-e', 'PMS_HISTORY_BATCH_SIZE=2',
              '-e', f'LAKEHOUSE_CONSUMER_S3_ENDPOINT_URL=http://{S3}:4566', '-e', 'AWS_ACCESS_KEY_ID=test', '-e', 'AWS_SECRET_ACCESS_KEY=test',
              '-e', f'PMS_ICEBERG_CATALOG_URL=postgresql+psycopg://pms:local-test@{PG}:5432/pms?options=-csearch_path%3Diceberg_catalog',
-             'pms-platform-history:0.1', '/app/.venv/bin/python', '/app/pms-history/kafka_consumer.py'])
+             'pms-platform-history:0.2', '/app/.venv/bin/python', '/app/pms-history/kafka_consumer.py'])
         wait(lambda: 'History consumer ready' in run(['docker', 'logs', WORKER], check=False).stderr, 'Kafka consumer')
         producer = ("import sys,json; from kafka import KafkaProducer; "
                     "p=KafkaProducer(bootstrap_servers='kafka:29092'); "

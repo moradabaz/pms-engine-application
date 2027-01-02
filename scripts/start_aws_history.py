@@ -44,7 +44,7 @@ def main():
                      PMS_HISTORY_BATCH_SIZE=str(args.batch_size),
                      PMS_HISTORY_ALLOW_RETAINED_START=str(args.allow_retained_start).lower())
     if args.skip_build:
-        if subprocess.call(['docker', 'image', 'inspect', 'pms-platform-history:0.1'], cwd=root, env=build_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) != 0:
+        if subprocess.call(['docker', 'image', 'inspect', 'pms-platform-history:0.2'], cwd=root, env=build_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) != 0:
             raise SystemExit('History consumer not started: local image missing')
     elif subprocess.call(compose + ['build', 'lakehouse-consumer'], cwd=root, env=build_env) != 0:
         raise SystemExit('History consumer not started: image build failed')

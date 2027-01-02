@@ -1,0 +1,22 @@
+{
+  "recorded_for": "2027-01-02 strategy trigger; verify paths exist before next start",
+  "flink_image": "pms-platform-flink-history:0.5",
+  "price_savepoint": "file:/checkpoints/strategy-trigger-20270102-final-price/savepoint-5d0092-3305ccffe84d",
+  "market_savepoint": "file:/checkpoints/strategy-trigger-20270102-final-market/savepoint-731c3e-ea23123dfe04",
+  "price_history_next_offset": 252498,
+  "bronze_next_offset": 252498,
+  "ui_next_offset": 252498,
+  "payment_source_end": 185,
+  "payment_replay_end": 65,
+  "market_end": 469128,
+  "strategy_end": 91,
+  "apartment_strategy": {
+    "apartment_id": "APT-001",
+    "version": 19,
+    "target_margin": 0.25,
+    "competitiveness_discount": 0.04
+  },
+  "cost_rows": 30,
+  "cost_checksum": "db756ab0d59da3e2c745247f76d9e683",
+  "state": "all services stopped; CPU overrides cleared; volumes retained; temporary-credential history container removed"
+}

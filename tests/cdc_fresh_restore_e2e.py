@@ -113,7 +113,7 @@ events=[json.loads(r.value) for r in c if r.value]
 print(json.dumps([e['status'] for e in events if e.get('booking_id')==sys.argv[3]]))
 '''
         def captured():
-            r=run(['docker','run','--rm','--network',NETWORK,'pms-platform-history:0.1','/app/.venv/bin/python','-c',check,f'{BROKER}:29092','booking-events.v1',rid],check=False,timeout=20)
+            r=run(['docker','run','--rm','--network',NETWORK,'pms-platform-history:0.2','/app/.venv/bin/python','-c',check,f'{BROKER}:29092','booking-events.v1',rid],check=False,timeout=20)
             return r.returncode==0 and json.loads(r.stdout)==['confirmed','cancelled']
         wait(captured,'post-restore booking creation and cancellation')
         print('OK: restored real PostgreSQL backup to isolated fresh Kafka/Debezium; configuration snapshot and new reservation events verified', flush=True)

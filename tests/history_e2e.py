@@ -81,7 +81,7 @@ def main():
              '-e', f'LAKEHOUSE_CONSUMER_S3_ENDPOINT_URL=http://{LAB}:4566',
              '-e', 'AWS_ACCESS_KEY_ID=test', '-e', 'AWS_SECRET_ACCESS_KEY=test',
              '-e', f'PMS_ICEBERG_CATALOG_URL=postgresql+psycopg://pms:local-test@{POSTGRES}:5432/pms?options=-csearch_path%3Diceberg_catalog',
-             'pms-platform-history:0.1'])
+             'pms-platform-history:0.2'])
         wait_for(lambda: 'consumer_starting' in run(['docker', 'logs', CONSUMER], check=False).stdout, 'history consumer')
         write = ("import boto3,json,sys; c=boto3.client('dynamodb',endpoint_url='http://localhost:4566',"
                  "region_name='eu-west-1',aws_access_key_id='test',aws_secret_access_key='test'); "

@@ -64,12 +64,12 @@ def main():
              '-e',f'PMS_KAFKA_BOOTSTRAP={BROKER}:29092','-e',f'PMS_PRICE_HISTORY_TOPIC={TOPIC}','-e','PMS_HISTORY_FLUSH_SECONDS=1',
              '-e',f'LAKEHOUSE_CONSUMER_S3_ENDPOINT_URL=http://{S3}:4566','-e','AWS_ACCESS_KEY_ID=test','-e','AWS_SECRET_ACCESS_KEY=test',
              '-e',f'PMS_ICEBERG_CATALOG_URL=postgresql+psycopg://pms:local-test@{PG}:5432/pms?options=-csearch_path%3Diceberg_catalog',
-             'pms-platform-history:0.1','/app/.venv/bin/python','/app/pms-history/kafka_consumer.py'])
+             'pms-platform-history:0.2','/app/.venv/bin/python','/app/pms-history/kafka_consumer.py'])
         wait(lambda:'History consumer ready' in run(['docker','logs',WORKER],check=False).stderr,'history worker')
         producer=("import sys; from kafka import KafkaProducer; p=KafkaProducer(bootstrap_servers=sys.argv[1]); "
                   "p.send(sys.argv[2],sys.stdin.read().encode()).get(timeout=15); p.flush()")
         def put(value):
-            run(['docker','run','--rm','-i','--network',NETWORK,'pms-platform-history:0.1','/app/.venv/bin/python','-c',producer,f'{BROKER}:29092',TOPIC],data=json.dumps(value))
+            run(['docker','run','--rm','-i','--network',NETWORK,'pms-platform-history:0.2','/app/.venv/bin/python','-c',producer,f'{BROKER}:29092',TOPIC],data=json.dumps(value))
         def offset(value):
             r=run(['docker','exec',PG,'psql','-U','pms','-d','pms','-tAc','SELECT next_offset FROM iceberg_catalog.price_history_offsets'],check=False)
             return r.returncode==0 and r.stdout.strip()==str(value)

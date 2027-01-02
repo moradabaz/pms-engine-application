@@ -1,6 +1,9 @@
 services:
   price-history-projector:
-    build: .
+    image: pms-platform-projector:0.1
+    build:
+      context: .
+      target: projector
     mem_limit: 256m
     profiles: [engine]
     depends_on:
@@ -100,11 +103,11 @@ services:
       - flink-checkpoints:/checkpoints
     entrypoint: ['/bin/sh', '-c', 'chown 9999:9999 /checkpoints']
   flink-jobmanager:
-    image: pms-flink-pyflink:2.3.0
+    image: pms-platform-flink-history:0.5
     mem_limit: 3g
     build:
-      context: ./vendor/pms-price-engine
-      dockerfile: streaming/flink-jobs/Dockerfile
+      context: .
+      dockerfile: infra/flink/Dockerfile
     profiles: [engine]
     command: jobmanager
     depends_on:
@@ -121,6 +124,7 @@ services:
         s3.path.style.access: true
         s3.access-key: test
         s3.secret-key: test
+      PMS_PRICE_HISTORY_TOPIC: price-decision-events.v1
       FLINK_JOB_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       FLINK_JOB_KAFKA_CONSUMER_GROUP_ID: ${FLINK_JOB_KAFKA_CONSUMER_GROUP_ID:-pms-price-rebuild-live-v4}
       FLINK_JOB_PAYMENT_EVENTS_TOPIC: ${FLINK_JOB_PAYMENT_EVENTS_TOPIC:-price-engine-payment-replay-live.v4}
@@ -142,7 +146,7 @@ services:
       timeout: 5s
       retries: 30
   flink-taskmanager:
-    image: pms-flink-pyflink:2.3.0
+    image: pms-platform-flink-history:0.5
     mem_limit: 3g
     profiles: [engine]
     command: taskmanager
@@ -154,7 +158,11 @@ services:
       FLINK_PROPERTIES: |
         jobmanager.rpc.address: flink-jobmanager
         taskmanager.numberOfTaskSlots: 2
-        taskmanager.memory.process.size: 2048m
+        taskmanager.memory.framework.heap.size: 128m
+        taskmanager.memory.task.heap.size: 384m
+        taskmanager.memory.managed.size: 512m
+        taskmanager.memory.network.min: 96m
+        taskmanager.memory.network.max: 96m
         s3.endpoint: http://localstack:4566
         s3.path.style.access: true
         s3.access-key: test
@@ -162,7 +170,7 @@ services:
       AWS_ACCESS_KEY_ID: test
       AWS_SECRET_ACCESS_KEY: test
   flink-submit:
-    image: pms-flink-pyflink:2.3.0
+    image: pms-platform-flink-history:0.5
     profiles: [engine]
     depends_on:
       flink-jobmanager: {condition: service_healthy}
@@ -174,6 +182,7 @@ services:
       - ./scripts/submit_flink_jobs.sh:/scripts/submit_flink_jobs.sh:ro
       - flink-checkpoints:/checkpoints
     environment:
+      PMS_PRICE_HISTORY_TOPIC: price-decision-events.v1
       FLINK_JOB_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       FLINK_JOB_KAFKA_CONSUMER_GROUP_ID: ${FLINK_JOB_KAFKA_CONSUMER_GROUP_ID:-pms-price-rebuild-live-v4}
       FLINK_JOB_PAYMENT_EVENTS_TOPIC: ${FLINK_JOB_PAYMENT_EVENTS_TOPIC:-price-engine-payment-replay-live.v4}

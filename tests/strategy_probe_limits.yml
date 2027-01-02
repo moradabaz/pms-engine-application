@@ -1,0 +1,7 @@
+# Disposable test producers/submission clients only; runtime budgets are unchanged.
+services:
+  market-kafka-simulator:
+    cpus: 0.5
+    mem_limit: 256m
+  flink-submit:
+    cpus: 1.0

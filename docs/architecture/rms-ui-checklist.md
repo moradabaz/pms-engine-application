@@ -1,21 +1,44 @@
-# Bravo Manager RMS · first-cut UI checklist
+# Bravo Manager RMS · first-cut acceptance checklist
 
-Use this list to track the first-cut RMS UI and data work. Remove an item after it is implemented and verified; keep blocked data integrations listed with their dependency.
+Current evidence: [2027-01-02 acceptance log](../reports/2027-01-02-first-cut-acceptance.md). A checked item is limited to the recorded demo experiment; it does not establish production readiness.
 
-## Apartment price detail
+## Accepted configuration and verified behavior
 
-- [x] Add a visual placeholder for price movement versus the previous recommendation.
-- [x] Add a zone-average 15-minute metric slot and show an explicit unavailable state when no value is available.
-- [x] Add an empty price-history chart area with an explicit unavailable state.
-- [x] Verify and deploy the weighted 15-minute zone average end to end. New engine windows emit `sample_size_total`; API combines three contiguous windows and maps the segment to apartment detail. Verified live API values for Eixample and Gràcia on 2026-12-30.
-- [x] Seed and verify price history end to end: validated 930 current DynamoDB decisions, published them to Kafka, wrote 930 distinct decisions to Iceberg/S3, and confirmed the consumer checkpoint reached Kafka end offset 157148. The API returns the seeded point for `APT-001` on 2027-01-28.
-- [x] Add a Kafka-to-PostgreSQL projection for the apartment chart and compare the latest two same-apartment, same-night decisions. The chart and direction/amount render from this table; with only one seeded point, the UI correctly shows no change yet.
-- [x] Verify a newly calculated price flows through the patched Flink sink into both DynamoDB and S3. On 2027-01-01 the v4 recovery produced fresh DynamoDB/API prices for all 30 apartments. The S3 consumer resumed from offset 172242, persisted through offset 188323, and matched Kafka's log end; a PyIceberg scan loaded the updated table and read a row. The previously failing manifest could be read by both AWS CLI and PyArrow with fresh role credentials. The market simulator remains paused while the next throughput check is planned.
-- [x] Measure the Bronze sink with bounded synthetic market input and batch 1,500. In the 2027-01-01 cadence A/B run, the reduced profile emitted 152 market records/minute and 532 decisions/minute; the full-frequency control emitted 576 and 914. Bronze caught up to offset 212755 after the control and to 213691 during the final reduced-profile check. No Kafka records were purged. Details: [apartment frequency measurement log](../reports/2027-01-01-apartment-frequency-measurement.md).
-- [x] Apply a lower demo cadence: two representative market segments per tick and the other 16 every fifth tick. The two chosen apartments per city share their segment with other units, so 16 apartments receive normal updates and 14 receive slower updates. Current seed has Barcelona and Madrid, with no Valencia units.
-- [ ] Isolate the normal cadence to exactly two apartments per city. The current market event key is a segment, not an apartment; this needs an explicit event-contract and pricing-engine design.
-- [x] Recover the UI price-history projector after its Kafka commit failure; it is running and caught up to offset 200323.
-- [x] Record the required patched Flink submit overlay: include `compose.price-history.yml` when submitting `pms-price-engine`, so the submitter serializes the patched Kafka-to-DynamoDB sink.
-- [ ] Measure full-stack sustained load with both Flink jobs active. The TaskManager used 85–86% of its 3-GiB limit with no injected traffic, above the 80% guardrail. Reduce PyFlink worker memory or decide on more TaskManager capacity before another full-stack load test.
-- [ ] Archive five-minute market windows and the PMS booking/cost events for cold performance metrics. They remain hot in DynamoDB/PostgreSQL and are not part of the current S3 price-decision dataset.
-- [ ] Connect S3/Iceberg history to long-range charts and future dbt/MetricFlow models. The current chart reads the recent PostgreSQL projection; Kafka retention is limited to 24 hours or 2 GiB.
+- [x] Make the tested memory distribution the standard: 3-GiB TaskManager, two slots, 512-MiB JVM heap, 512-MiB managed memory and 96-MiB network buffers.
+- [x] Use the patched platform image for runtime and submitter by default; `scripts/demo-compose` fixes the standard files/profiles. The old memory overlay is compatibility-only.
+- [x] Record the architect-accepted approximately 25-minute memory trial; warn at 75% and stop producers at 80%. Interrupted S3/host-time behavior remains documented honestly.
+- [x] Recover S3 after transient clock/network errors with retries and durable-checkpoint replay; verify unit scenarios and a real-S3 probe. Keep Bronze batch size 1500.
+- [x] Verify the English UI, grid calendar, navigation and direct-route reloads with the actual ES modules in a DOM harness. This is not a visual browser review.
+- [x] Verify today's price coverage for all 30 apartments through the API and rendered calendar after controlled restore.
+- [x] Verify the apartment history endpoint returns recent decisions for the chart; UI history remains a PostgreSQL projection, not a direct S3 query.
+- [x] Verify autonomous reservation creation and cancellation with both jobs active; logs record the fixtures generated.
+- [x] Verify portfolio isolation, concurrent booking overlap protection and reservation insert/cancel through CDC into Kafka.
+- [x] Verify a temporary manager price, expiry, restoration of the ordinary price and audit preservation.
+- [x] Verify the API withholds stale strategy versions, stale timestamps, invalid floors and expired manual exceptions.
+- [x] Package market-window sample weights explicitly in the platform image; verify a weighted fixture and preserve the operator graph/accumulator shape during savepoint upgrade.
+
+## Final acceptance checks
+
+- [x] Verify three new contiguous five-minute windows and the weighted 15-minute average for all four zones after the packaging correction. Windows ending 01:25/01:30/01:35 UTC passed numerical comparison; the live detail view passed too.
+- [x] Finish the corrected orderly stop/start rehearsal, including Kafka before ZooKeeper. The second full stop/start passed without retry; both jobs restored from fresh savepoints and all 30 current prices returned.
+- [x] Reconcile a new decision across DynamoDB, Kafka, PostgreSQL and real S3 after restart; UI lag returned to zero. Final offsets and any subsequent rule-probe events are recorded in the acceptance log.
+
+## Known acceptance gaps requiring design or explicit scope acceptance
+
+- [x] Prepare the approved mirror/Flink producer-client correction: source pins now use kafka-python 2.2.15, new Flink 0.3/history 0.2 image tags and build assertions; 16 offline tests passed. Images are now built and verified in the controlled short idle run.
+- [x] Prepare the approved projector-only Kafka 2.2.17 update: dedicated Docker build target/image, eight offline recovery/projection tests passing; API/simulator stay on 2.2.15.
+- [x] Build/inspect corrected images and measure short drained idle: 341.8 seconds, 49 samples, TaskManager/mirror/projector mean CPU 5.41%/0.27%/1.16%; no idle resource-limit breach. All consumer lag zero; last decision reconciled to real S3 at offset 251769. Fresh savepoints retained; all services stopped. [Raw evidence and limits](../reports/2027-01-02-idle-cpu-investigation.md).
+- [ ] Rehearse a forced live coordinator disconnect/host sleep with the new projector. This was not established by the successful steady-idle window.
+- [ ] Generalize the tested sequential/capped startup and full-stack guard for routine on-demand operation; the first overlapping startup hit 582.82% and was automatically stopped.
+
+- [x] Implement direct strategy-triggered recalculation in platform image 0.5, preserving financial facts, timestamps and cost expiry; existing/new state restored without discarding operators. [ADR 0004](../adr/0004-strategy-triggered-recalculation.md).
+- [x] Strategy-only and discount-only API recalculation passed in 5.576s/5.006s with no cost/market events, unchanged payment checksum, version fencing and unchanged control apartment; original parameters restored as v19. [Full evidence](../reports/2027-01-02-strategy-trigger-implementation.md).
+- [ ] Prove monotonic output under out-of-order input and independent DynamoDB/Kafka writes. Current display guards do not establish this and DynamoDB conditional version writes remain open.
+- [x] Measure strategy-update-to-API latency against 30 seconds; browser refresh latency under load remains unmeasured.
+
+## Subsequent work / declared demo constraints
+
+- [ ] Archive five-minute windows and reservation/cost events for cold performance metrics; the current Bronze dataset archives price decisions only.
+- [ ] Connect cold history to long-range charts and later dbt/MetricFlow models.
+- [ ] Exact high cadence for two apartments per city requires an event-model decision. Current generation works at segment level: 16 apartments receive normal segment cadence and 14 receive slower cadence.
+- [ ] EC2 sizing/cost, access controls/TLS, instance-role credentials and full host-loss restore require their own deployment acceptance. Local Docker-volume recovery does not prove recovery after volume loss.

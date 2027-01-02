@@ -2,7 +2,7 @@
 # Kafka history readiness has been verified; see docs/runbooks/bronze-history.md.
 services:
   lakehouse-consumer:
-    image: pms-platform-history:0.1
+    image: pms-platform-history:0.2
     mem_limit: 768m
     build:
       context: .

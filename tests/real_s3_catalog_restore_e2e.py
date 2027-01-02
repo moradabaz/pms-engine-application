@@ -62,7 +62,7 @@ def main():
                  '-e',f'LAKEHOUSE_CONSUMER_ICEBERG_WAREHOUSE=s3://{BUCKET}/{PREFIX}',
                  '-e','LAKEHOUSE_CONSUMER_AWS_REGION=eu-west-1','-e','AWS_ACCESS_KEY_ID','-e','AWS_SECRET_ACCESS_KEY','-e','AWS_SESSION_TOKEN',
                  '-e',f'PMS_ICEBERG_CATALOG_URL=postgresql+psycopg://pms:local-test@{pg}:5432/pms?options=-csearch_path%3Diceberg_catalog',
-                 'pms-platform-history:0.1','/app/.venv/bin/python','/app/pms-history/kafka_consumer.py'],env=aws_env)
+                 'pms-platform-history:0.2','/app/.venv/bin/python','/app/pms-history/kafka_consumer.py'],env=aws_env)
             wait(lambda:'History consumer ready' in run(['docker','logs',WORKER],check=False).stderr,'history worker')
         def checkpoint_is(pg, value):
             result=run(['docker','exec',pg,'psql','-U','pms','-d','pms','-tAc','SELECT next_offset FROM iceberg_catalog.price_history_offsets'],check=False)
@@ -70,7 +70,7 @@ def main():
         producer=("import sys; from kafka import KafkaProducer; p=KafkaProducer(bootstrap_servers='kafka:29092'); "
                   "p.send(sys.argv[1],sys.stdin.read().encode()).get(timeout=15); p.flush()")
         def put(value):
-            run(['docker','run','--rm','-i','--network',NETWORK,'pms-platform-history:0.1','/app/.venv/bin/python','-c',producer,TOPIC],data=json.dumps(value))
+            run(['docker','run','--rm','-i','--network',NETWORK,'pms-platform-history:0.2','/app/.venv/bin/python','-c',producer,TOPIC],data=json.dumps(value))
         start_worker(PG1); put(item)
         wait(lambda:count()==1 and checkpoint_is(PG1,1),'initial S3 decision and checkpoint')
         run(['docker','stop',WORKER])

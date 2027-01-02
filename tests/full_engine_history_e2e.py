@@ -2,7 +2,7 @@
 
 Reads demo Kafka inputs without changing them. Writes only disposable Kafka
 payment/history topics, a separate DynamoDB, S3 and PostgreSQL. Requires Docker,
-the running demo, pms-platform-flink-history:0.1 and pms-platform-history:0.1.
+the running demo, pms-platform-flink-history:0.5 and pms-platform-history:0.2.
 The Flink job is stopped before the history worker is started to reduce memory.
 """
 import json
@@ -64,7 +64,7 @@ env.execute('isolated-full-price-engine-test')
              '-e', f'PMS_PRICE_HISTORY_TOPIC={HISTORY}', '-e', f'FLINK_JOB_DYNAMODB_ENDPOINT_URL=http://{LAB}:4566',
              '-e', 'FLINK_JOB_CHECKPOINT_STORAGE_PATH=file:///tmp/checkpoints', '-e', 'FLINK_JOB_PARALLELISM=1',
              '-e', 'AWS_ACCESS_KEY_ID=test', '-e', 'AWS_SECRET_ACCESS_KEY=test',
-             'pms-platform-flink-history:0.1', 'python', '-c', code])
+             'pms-platform-flink-history:0.5', 'python', '-c', code])
         # Allow configuration broadcasts to settle before replaying payment
         # events; the upstream engine can drop events before config arrives.
         wait(lambda: run(['docker', 'exec', JOB, 'sh', '-c', "grep -q 'completed for source Source: pricing-strategies' /opt/flink/log/*python*.log"], check=False).returncode == 0, 'full Flink job checkpoint', timeout=150)
@@ -80,7 +80,7 @@ for records in c.poll(timeout_ms=10000, max_records=100).values():
         if record.value: p.send(target, value=record.value, key=record.key); n+=1
 p.flush(); print(n)
 '''
-        copied = int(run(['docker', 'run', '--rm', '--network', NETWORK, 'pms-platform-history:0.1', '/app/.venv/bin/python', '-c', replay, 'payment-events.v1', PAYMENT]).stdout.strip())
+        copied = int(run(['docker', 'run', '--rm', '--network', NETWORK, 'pms-platform-history:0.2', '/app/.venv/bin/python', '-c', replay, 'payment-events.v1', PAYMENT]).stdout.strip())
         if not copied: raise RuntimeError('No demo payment events available to replay')
         read = '''import json,sys
 from kafka import KafkaConsumer
@@ -90,7 +90,7 @@ print(next(iter(c)).value.decode())
         event = None
         def get_event():
             nonlocal event
-            result = run(['docker', 'run', '--rm', '--network', NETWORK, 'pms-platform-history:0.1', '/app/.venv/bin/python', '-c', read, HISTORY], check=False, timeout=20)
+            result = run(['docker', 'run', '--rm', '--network', NETWORK, 'pms-platform-history:0.2', '/app/.venv/bin/python', '-c', read, HISTORY], check=False, timeout=20)
             if result.returncode == 0:
                 event = json.loads(result.stdout); return True
             return False
@@ -106,7 +106,7 @@ print(next(iter(c)).value.decode())
         run(['docker', 'run', '-d', '--name', WORKER, '--network', NETWORK, '--memory', '768m', '-e', f'PMS_PRICE_HISTORY_TOPIC={HISTORY}', '-e', 'PMS_HISTORY_FLUSH_SECONDS=1', '-e', 'PMS_HISTORY_BATCH_SIZE=20',
              '-e', f'LAKEHOUSE_CONSUMER_S3_ENDPOINT_URL=http://{LAB}:4566', '-e', f'LAKEHOUSE_CONSUMER_ICEBERG_WAREHOUSE=s3://{BUCKET}/warehouse',
              '-e', 'AWS_ACCESS_KEY_ID=test', '-e', 'AWS_SECRET_ACCESS_KEY=test', '-e', f'PMS_ICEBERG_CATALOG_URL=postgresql+psycopg://pms:local-test@{PG}:5432/pms?options=-csearch_path%3Diceberg_catalog',
-             'pms-platform-history:0.1', '/app/.venv/bin/python', '/app/pms-history/kafka_consumer.py'])
+             'pms-platform-history:0.2', '/app/.venv/bin/python', '/app/pms-history/kafka_consumer.py'])
         count_code = ("import sys; sys.path.insert(0,'/app/pms-history'); from lakehouse_consumer.settings import ConsumerSettings; from run_postgres_catalog import postgres_catalog; "
                       "s=ConsumerSettings(); t=postgres_catalog(s).load_table(s.iceberg_identifier).scan().to_arrow(); print(sys.argv[1] in t.column('decision_id').to_pylist())")
         def stored():

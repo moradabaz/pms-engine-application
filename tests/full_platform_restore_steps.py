@@ -95,7 +95,7 @@ while c.position(tp)<end:
             if record.value: p.send(target,key=record.key,value=record.value); count+=1
 p.flush(); print(count)
 '''
-        replayed=run(['docker','run','--rm','--network',network,'pms-platform-history:0.1','/app/.venv/bin/python','-c',replay,f'{broker}:29092','payment-events.v1',staged])
+        replayed=run(['docker','run','--rm','--network',network,'pms-platform-history:0.2','/app/.venv/bin/python','-c',replay,f'{broker}:29092','payment-events.v1',staged])
         if int(replayed.stdout.strip())<30: raise RuntimeError('Not all expected payment records were replayed')
         time.sleep(8)
         run(['docker','run','-d','--name',market,'--network',network,'--memory','256m',
@@ -131,7 +131,7 @@ import json,sys
 c=KafkaConsumer(sys.argv[2],bootstrap_servers=sys.argv[1],auto_offset_reset='earliest',consumer_timeout_ms=5000,group_id=None)
 print(json.loads(next(iter(c)).value)['decision_id'])
 '''
-        decision=run(['docker','run','--rm','--network',network,'pms-platform-history:0.1','/app/.venv/bin/python','-c',read,f'{broker}:29092',history]).stdout.strip()
+        decision=run(['docker','run','--rm','--network',network,'pms-platform-history:0.2','/app/.venv/bin/python','-c',read,f'{broker}:29092',history]).stdout.strip()
         run(['docker','stop',market,engine])
         run(['docker','exec',pg,'createdb','-U','pms','pms_history_recovery'])
         run(['docker','exec',pg,'psql','-U','pms','-d','pms_history_recovery','-c','CREATE SCHEMA iceberg_catalog'])
@@ -145,7 +145,7 @@ print(json.loads(next(iter(c)).value)['decision_id'])
              '-e',f'LAKEHOUSE_CONSUMER_ICEBERG_WAREHOUSE=s3://{bucket}/warehouse',
              '-e','AWS_ACCESS_KEY_ID=test','-e','AWS_SECRET_ACCESS_KEY=test',
              '-e',f'PMS_ICEBERG_CATALOG_URL={recovery_catalog}',
-             'pms-platform-history:0.1','/app/.venv/bin/python','/app/pms-history/kafka_consumer.py'])
+             'pms-platform-history:0.2','/app/.venv/bin/python','/app/pms-history/kafka_consumer.py'])
         lookup=("import sys; sys.path.insert(0,'/app/pms-history'); from lakehouse_consumer.settings import ConsumerSettings; "
                 "from run_postgres_catalog import postgres_catalog; s=ConsumerSettings(); "
                 "a=postgres_catalog(s).load_table(s.iceberg_identifier).scan().to_arrow(); print(sys.argv[1] in a.column('decision_id').to_pylist())")

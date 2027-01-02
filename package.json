@@ -2,8 +2,10 @@
   "name": "pms-engine-application-tests",
   "private": true,
   "scripts": {
-    "test:ui": "node tests/ui.cjs",
-    "test:breakdown": "node tests/price_breakdown.cjs"
+    "test:ui": "node --experimental-vm-modules tests/ui_acceptance.cjs",
+    "test:breakdown": "node tests/price_breakdown.cjs",
+    "test:ui:today": "node --experimental-vm-modules tests/ui_today.cjs",
+    "test:ui:price": "node --experimental-vm-modules tests/ui_price_detail.cjs"
   },
   "devDependencies": {
     "jsdom": "26.1.0"

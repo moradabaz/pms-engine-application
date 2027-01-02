@@ -1,0 +1,14 @@
+{
+  "recorded_for": "2027-01-02 controlled idle test; verify paths before reuse",
+  "price_savepoint": "file:/checkpoints/idle-cpu-20270102-price/savepoint-c5d7bc-7a98b9c00dc7",
+  "market_savepoint": "file:/checkpoints/idle-cpu-20270102-market/savepoint-6fc5a3-c407fcb36ed9",
+  "kafka_price_history_next_offset": 251769,
+  "bronze_next_offset": 251769,
+  "mirror_payment_next_offset": 185,
+  "images": {
+    "flink": "pms-platform-flink-history:0.3",
+    "mirror_history": "pms-platform-history:0.2",
+    "projector": "pms-platform-projector:0.1"
+  },
+  "final_state": "all services stopped; JVM temporary CPU quotas cleared by non-starting recreation; credential-bearing history container removed; volumes retained"
+}
