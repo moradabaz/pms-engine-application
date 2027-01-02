@@ -38,4 +38,32 @@ class MarketDatesTests(unittest.TestCase):
         self.assertTrue(any(x['market_context']['platform'] is None for x in decoded))
         self.assertTrue(any(x['market_context']['platform'] is not None for x in decoded))
 
+    def test_normal_segments_run_every_tick_and_remaining_segments_every_fifth_tick(self):
+        settings = MarketIngestorSettings(forecast_days=30)
+        normal = Sink()
+        slow_tick = Sink()
+        next_tick = Sink()
+        market.run_demo_tick(normal, settings, random.Random(7), 1)
+        market.run_demo_tick(slow_tick, settings, random.Random(7), 5)
+        market.run_demo_tick(next_tick, settings, random.Random(7), 6)
+        normal_keys = {row['PartitionKey'] for row in normal.records}
+        slow_keys = {row['PartitionKey'] for row in slow_tick.records}
+        next_keys = {row['PartitionKey'] for row in next_tick.records}
+        self.assertEqual(normal_keys, market.NORMAL_SEGMENT_KEYS)
+        self.assertEqual(slow_keys, {market.segment_key(segment) for segment in SEGMENTS})
+        self.assertEqual(next_keys, market.NORMAL_SEGMENT_KEYS)
+
+    def test_control_interval_one_emits_all_segments_each_tick(self):
+        sink = Sink()
+        settings = MarketIngestorSettings(forecast_days=30)
+        market.run_demo_tick(
+            sink,
+            settings,
+            random.Random(7),
+            1,
+            slow_every_ticks=1,
+        )
+        keys = {row['PartitionKey'] for row in sink.records}
+        self.assertEqual(keys, {market.segment_key(segment) for segment in SEGMENTS})
+
 if __name__ == '__main__': unittest.main()

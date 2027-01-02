@@ -1,0 +1,18 @@
+# Opt-in experiment. Restore both jobs from savepoints after recreating TM.
+# Retain the patched image by combining with compose.price-history.yml.
+services:
+  flink-taskmanager:
+    mem_limit: 3g
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        taskmanager.numberOfTaskSlots: 2
+        taskmanager.memory.framework.heap.size: 128m
+        taskmanager.memory.task.heap.size: 384m
+        taskmanager.memory.managed.size: 512m
+        taskmanager.memory.network.min: 96m
+        taskmanager.memory.network.max: 96m
+        s3.endpoint: http://localstack:4566
+        s3.path.style.access: true
+        s3.access-key: test
+        s3.secret-key: test

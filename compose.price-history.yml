@@ -20,9 +20,10 @@ services:
     environment:
       PMS_KAFKA_BOOTSTRAP: kafka:29092
       PMS_PAYMENT_SOURCE_TOPIC: payment-events.v1
-      PMS_PAYMENT_REPLAY_TOPIC: price-engine-payment-replay-live.v2
-      PMS_PAYMENT_REPLAY_START_OFFSET: ${PMS_PAYMENT_REPLAY_START_OFFSET:-0}
+      PMS_PAYMENT_REPLAY_TOPIC: ${PMS_PAYMENT_REPLAY_TOPIC:-price-engine-payment-replay-live.v4}
+      PMS_PAYMENT_REPLAY_START_OFFSET: ${PMS_PAYMENT_REPLAY_START_OFFSET:-180}
+      PMS_PAYMENT_MIRROR_GROUP: ${PMS_PAYMENT_MIRROR_GROUP:-pms-payment-replay-mirror-v4}
     volumes:
       - ./scripts/mirror_payment_events.py:/scripts/mirror_payment_events.py:ro
     command: ['/app/.venv/bin/python', '/scripts/mirror_payment_events.py']
-    restart: unless-stopped
+    restart: "no"

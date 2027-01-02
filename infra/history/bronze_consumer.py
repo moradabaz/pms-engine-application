@@ -11,11 +11,12 @@ import socket
 import time
 from urllib.parse import quote, urlparse
 
-import boto3
 from kafka import KafkaConsumer, TopicPartition
+from kafka.errors import KafkaTimeoutError
 import psycopg
 
 from history_checkpoint import postgres_uri, read_progress, save_progress, validate_offset
+from history_recovery import RecoveringS3, supervise
 
 LOG = logging.getLogger('pms.history.bronze')
 
@@ -86,12 +87,7 @@ def write_batch(s3, bucket, prefix, topic, partition, messages, loaded_at):
     return object_count, stored_bytes
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--check', action='store_true', help='Check Kafka and PostgreSQL without writing to S3')
-    args = parser.parse_args()
-    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
-
+def run_session(args):
     topic = os.getenv('PMS_PRICE_HISTORY_TOPIC', 'price-decision-events.v1')
     name = os.getenv('PMS_PRICE_HISTORY_CONSUMER', 'pms-price-history-bronze-v1')
     bootstrap = os.getenv('PMS_KAFKA_BOOTSTRAP', 'kafka:29092')
@@ -111,25 +107,26 @@ def main():
     uri = os.getenv('PMS_ICEBERG_CATALOG_URL', '')
     if urlparse(uri).scheme != 'postgresql+psycopg':
         raise ValueError('PMS_ICEBERG_CATALOG_URL must use postgresql+psycopg')
-    conn = psycopg.connect(postgres_uri(), autocommit=True, connect_timeout=5,
-                           keepalives=1, keepalives_idle=10, keepalives_interval=5,
-                           keepalives_count=2, tcp_user_timeout=15000)
-    if not args.check:
-        with conn.cursor() as cur:
-            cur.execute('SELECT pg_try_advisory_lock(hashtextextended(%s, 0))', (f'pms-history:{name}:{topic}',))
-            if not cur.fetchone()[0]:
-                raise RuntimeError('Another writer already owns this history consumer and topic')
-
-    socket_options = list(KafkaConsumer.DEFAULT_CONFIG['socket_options'])
-    socket_options.append((socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1))
-    if hasattr(socket, 'TCP_USER_TIMEOUT'):
-        socket_options.append((socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, 15000))
-    consumer = KafkaConsumer(
-        bootstrap_servers=bootstrap, group_id=None, enable_auto_commit=False,
-        auto_offset_reset='none', api_version_auto_timeout_ms=10000,
-        request_timeout_ms=15000, socket_options=socket_options,
-    )
+    conn = consumer = s3 = None
     try:
+        conn = psycopg.connect(postgres_uri(), autocommit=True, connect_timeout=5,
+                               keepalives=1, keepalives_idle=10, keepalives_interval=5,
+                               keepalives_count=2, tcp_user_timeout=15000)
+        if not args.check:
+            with conn.cursor() as cur:
+                cur.execute('SELECT pg_try_advisory_lock(hashtextextended(%s, 0))', (f'pms-history:{name}:{topic}',))
+                if not cur.fetchone()[0]:
+                    raise RuntimeError('Another writer already owns this history consumer and topic')
+
+        socket_options = list(KafkaConsumer.DEFAULT_CONFIG['socket_options'])
+        socket_options.append((socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1))
+        if hasattr(socket, 'TCP_USER_TIMEOUT'):
+            socket_options.append((socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, 15000))
+        consumer = KafkaConsumer(
+            bootstrap_servers=bootstrap, group_id=None, enable_auto_commit=False,
+            auto_offset_reset='none', api_version_auto_timeout_ms=10000,
+            request_timeout_ms=15000, socket_options=socket_options,
+        )
         deadline = time.monotonic() + 60
         partitions = None
         while time.monotonic() < deadline:
@@ -137,6 +134,8 @@ def main():
             if partitions:
                 break
             time.sleep(1)
+        if not partitions:
+            raise KafkaTimeoutError('History topic metadata unavailable; retry session')
         if partitions != {0}:
             raise RuntimeError('The demo Bronze writer requires exactly partition 0')
         partition = TopicPartition(topic, 0)
@@ -151,7 +150,7 @@ def main():
             print(f'Kafka Bronze readiness OK: topic={topic} partition=0 next_offset={next_offset}')
             return
 
-        s3 = boto3.client('s3', region_name=region)
+        s3 = RecoveringS3(region)
         LOG.info('Bronze consumer ready; topic=%s partition=0 next_offset=%s batch_size=%s bucket=%s prefix=%s',
                  topic, next_offset, batch_size, bucket, prefix)
         batch = []
@@ -187,8 +186,23 @@ def main():
             batch = []
             opened_at = None
     finally:
-        consumer.close()
-        conn.close()
+        if s3 is not None:
+            s3.close()
+        if consumer is not None:
+            consumer.close()
+        if conn is not None:
+            conn.close()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--check', action='store_true', help='Check Kafka and PostgreSQL without writing to S3')
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
+    if args.check:
+        run_session(args)
+    else:
+        supervise(lambda: run_session(args))
 
 
 if __name__ == '__main__':

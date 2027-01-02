@@ -31,6 +31,7 @@ services:
     command: ["sh", "-c", "python scripts/migrate.py && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
   simulator:
     build: .
+    profiles: [reservation-simulator]
     environment:
       DATABASE_URL: postgresql://pms:local-demo-only@postgres:5432/pms
       SIMULATION_INTERVAL_SECONDS: "30"
@@ -38,6 +39,6 @@ services:
       api:
         condition: service_healthy
     command: ["python", "scripts/simulate_reservations.py"]
-    restart: unless-stopped
+    restart: "no"
 volumes:
   postgres-data:

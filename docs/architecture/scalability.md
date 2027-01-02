@@ -41,3 +41,5 @@ Measure from the committed PostgreSQL change or incoming market event until the 
 - Test expiry and edits of rules without relying on a new market event, replays and out-of-order cancellation, tenant and period allocation of costs, and manual exceptions below the calculated floor.
 - Price decisions are written to Kafka and consumed into S3/Iceberg; DynamoDB stores current prices. The Kafka topic is limited by both time and size, and the two writes are not atomic. Outages exceeding retained offsets require reconciliation; scaling and longer-term durability remain open.
 - Run a normal-load test, a concentrated burst and a restart with backlog. Measure screen latency, booking latency, coverage, recovery time, CPU, memory and disk before sizing EC2. Concurrency, event rates and recovery objectives for initial production remain to be decided.
+
+The current Kafka price-history partitioning, retention budget, observed producer/sink rates, scaling options and pending architect decisions are recorded in [ADR 0003](../adr/0003-kafka-history-backpressure-and-scaling.md).

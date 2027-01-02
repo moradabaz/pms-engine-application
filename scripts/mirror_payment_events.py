@@ -6,9 +6,9 @@ from kafka.structs import OffsetAndMetadata
 
 bootstrap = os.getenv('PMS_KAFKA_BOOTSTRAP', 'kafka:29092')
 source = os.getenv('PMS_PAYMENT_SOURCE_TOPIC', 'payment-events.v1')
-target = os.getenv('PMS_PAYMENT_REPLAY_TOPIC', 'price-engine-payment-replay-live.v2')
+target = os.getenv('PMS_PAYMENT_REPLAY_TOPIC', 'price-engine-payment-replay-live.v4')
 start = int(os.environ['PMS_PAYMENT_REPLAY_START_OFFSET'])
-group = os.getenv('PMS_PAYMENT_MIRROR_GROUP', 'pms-payment-replay-mirror-v1')
+group = os.getenv('PMS_PAYMENT_MIRROR_GROUP', 'pms-payment-replay-mirror-v4')
 partition = TopicPartition(source, 0)
 consumer = KafkaConsumer(bootstrap_servers=bootstrap, group_id=group,
                          enable_auto_commit=False, max_poll_records=500)

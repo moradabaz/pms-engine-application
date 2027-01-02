@@ -871,3 +871,494 @@ All 30,841 expected Kafka offsets were unique in the Bronze files. `_loaded_at` 
 The local history image was reused with `--skip-build` to avoid an unnecessary image build while Flink was near its 3-GiB memory guardrail. The image had boto3 1.45.8; the Dockerfile now explicitly pins the direct dependency to the project version `boto3==1.38.23` for a future image build. The running code was bind-mounted from the repository. The image build itself remains unverified.
 
 The old Iceberg table and its historical data were left intact. New events now go to Bronze; the downstream Bronze-to-Iceberg pipeline is not implemented yet. Kafka was not purged. The earlier temporary Iceberg batch-test tables also remain because the role could not read S3 bucket versioning state, so cleanup was not attempted.
+
+## 17. Preflight for a Bronze batch-size 2,000 comparison (2027-01-01)
+
+The requested comparison was to replay equivalent Kafka input through Bronze with batch size 2,000, isolate its S3 prefix, and observe memory before deciding whether it improves on 1,500. No 2,000-batch worker was started during this preflight.
+
+### 17.1 Initial Docker status read
+
+Command:
+
+```sh
+docker ps --format '{{.Names}}\t{{.Status}}' && docker stats --no-stream --format '{{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}' && git status --short --branch
+```
+
+Result without elevated Docker socket access:
+
+```text
+permission denied while trying to connect to the Docker API at unix:///Users/morad/.docker/run/docker.sock
+```
+
+The chained command stopped at `docker ps`; neither stats nor Git status ran in this attempt.
+
+### 17.2 Read-only Docker status with elevated access
+
+The same read-only status command was retried with Docker access. Relevant output:
+
+```text
+pms-engine-application-lakehouse-consumer-1    Up 13 minutes
+pms-engine-application-flink-taskmanager-1     Up 4 hours
+pms-engine-application-flink-jobmanager-1      Up 4 hours (healthy)
+pms-engine-application-kafka-1                 Up 4 hours (healthy)
+pms-engine-application-postgres-1              Up 4 hours (healthy)
+pms-engine-application-price-history-projector-1 Up 2 hours
+
+pms-engine-application-lakehouse-consumer-1      60.14MiB / 768MiB  0.12%
+pms-engine-application-flink-taskmanager-1       2.441GiB / 3GiB    104.76%
+pms-engine-application-flink-jobmanager-1        1.069GiB / 3GiB    0.30%
+pms-engine-application-localstack-1               642.6MiB / 3GiB     0.09%
+pms-engine-application-kafka-1                    500.2MiB / 7.75GiB  0.45%
+pms-engine-application-price-history-projector-1  38.09MiB / 256MiB   127.39%
+
+## main...origin/main
+```
+
+The rest of the output listed pre-existing unstaged modifications in Compose, architecture/runbook docs, scripts, and untracked `compose.kinesis.yml`, ADR 0003, and `infra/localstack/`. They were not changed by this measurement.
+
+### 17.3 Second sample 15 seconds later
+
+Command:
+
+```sh
+sleep 15; docker stats --no-stream --format '{{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}' pms-engine-application-flink-taskmanager-1 pms-engine-application-lakehouse-consumer-1 pms-engine-application-price-history-projector-1
+```
+
+Result:
+
+```text
+pms-engine-application-flink-taskmanager-1       2.441GiB / 3GiB  104.96%
+pms-engine-application-lakehouse-consumer-1      60.14MiB / 768MiB 0.07%
+pms-engine-application-price-history-projector-1 38.33MiB / 256MiB 127.28%
+```
+
+The Flink TaskManager remained at about 81.4% of its 3-GiB limit and around 105% CPU in both samples. This is a busy baseline and exceeds the earlier 80% memory guardrail. The Bronze consumer itself was idle and near 60 MiB, but that does not make a replay safe while the shared Flink service is already near its memory limit.
+
+### 17.4 Consumer log check
+
+Command:
+
+```sh
+docker logs --tail 25 pms-engine-application-lakehouse-consumer-1 2>&1
+```
+
+Relevant result:
+
+```text
+2027-01-01 15:14:22,510 INFO Bronze consumer ready; topic=price-decision-events.v1 partition=0 next_offset=193963 batch_size=1500 bucket=pms-demo-history-20261228105830889900000001 prefix=warehouse/bronze/price-decisions
+2027-01-01 15:23:11,615 WARNING ... timed out after 15000.0 ms. Closing connection.
+2027-01-01 15:23:11,615 ERROR ... RequestTimedOutError: Request timed out after 15000.0 ms
+2027-01-01 15:23:11,617 INFO ... connecting to kafka:29092
+```
+
+The active 1,500 consumer was at checkpoint 193963 when it started. Its recent log also shows a Kafka request timeout and reconnect attempt. This needs to settle before treating the environment as ready for a throughput comparison.
+
+### 17.5 Decision for this attempt
+
+The 2,000-batch Bronze replay was **not started**. No test-prefix objects or checkpoints were created by this attempt. Reason: the baseline TaskManager stayed above the 80% memory guardrail in two samples, and the active consumer log showed a Kafka timeout/reconnect. Running a replay now would confound the measurement and add pressure to an already busy shared environment.
+
+Next safe measurement requires a quiet/stable preflight first: TaskManager memory below the agreed guardrail, no sustained CPU saturation, and the Kafka consumer connection healthy. Then replay the same retained offset range with a separate checkpoint identity and a separate S3 benchmark prefix, sampling container memory throughout. Compare the resulting 2,000-batch rate and peak memory with 1,500. If the throughput gain is not material, retain 1,500.
+
+## 18. Follow-up diagnosis for the high-resource baseline
+
+The user asked how to stabilize the environment before the batch-2,000 comparison. I inspected logs and Flink job state in read-only mode; no job or container was stopped or restarted.
+
+### 18.1 Flink and Kafka log inspection
+
+Command:
+
+```sh
+docker logs --tail 60 pms-engine-application-flink-taskmanager-1 2>&1
+docker logs --tail 60 pms-engine-application-flink-jobmanager-1 2>&1
+docker logs --tail 50 pms-engine-application-kafka-1 2>&1
+```
+
+Relevant observations from the output:
+
+```text
+TaskManager consumers include pms-price-rebuild-live-v4 and pms-market-rebuild-1.
+At 15:07:05 both groups logged fetch-request timeouts/disconnects; a PythonWorker then reconnected to kafka:29092.
+At 15:23:11 Flink again logged consumer request timeouts/disconnects.
+JobManager continued triggering and completing checkpoints for the active jobs; examples at 15:29:18 completed in 22-25 ms.
+Kafka broker logs showed normal controller checks and a UI projector group heartbeat expiration/rebalance at 14:55:17.
+```
+
+This points to two active streaming jobs plus Kafka client timeouts. The log excerpt does not prove that the timeout caused the TaskManager CPU level; they may be concurrent symptoms. It does show the system is not in a clean, quiet state for a controlled comparison.
+
+### 18.2 Flink job overview
+
+Command:
+
+```sh
+docker exec pms-engine-application-flink-jobmanager-1 /bin/sh -lc 'wget -qO- http://localhost:8081/jobs/overview || curl -fsS http://localhost:8081/jobs/overview'
+```
+
+Result:
+
+```json
+{"jobs":[
+ {"jid":"fdae8ce0fde689185a499495cad89caa","name":"market-pulse-job","state":"RUNNING","tasks":{"running":7,"total":7}},
+ {"jid":"cbee082aa4577a4fee4058f8149e9356","name":"pms-price-engine","state":"RUNNING","tasks":{"running":17,"total":17}}
+]}
+```
+
+The host-side request to `http://localhost:8081/jobs/overview` failed with `curl: (7) Failed to connect`; port 8081 is not published to the host. The request from inside JobManager succeeded.
+
+### 18.3 Vertex-list attempt
+
+Command:
+
+```sh
+docker exec pms-engine-application-flink-jobmanager-1 /bin/sh -lc 'for id in fdae8ce0fde689185a499495cad89caa cbee082aa4577a4fee4058f8149e9356; do echo JOB=$id; wget -qO- http://localhost:8081/jobs/$id/vertices; done'
+```
+
+Result:
+
+```text
+JOB=fdae8ce0fde689185a499495cad89caa
+JOB=cbee082aa4577a4fee4058f8149e9356
+```
+
+No vertex detail was returned by this command, so no per-operator hot spot is confirmed from this attempt.
+
+### 18.4 Stabilization plan
+
+Observed facts: both Flink streaming jobs are RUNNING; TaskManager memory is persistently about 2.441 GiB of 3 GiB; CPU is about 105%; the Bronze consumer is at its end checkpoint and uses about 60 MiB; Kafka clients have logged request timeouts. The immediate safe plan is:
+
+1. Do not start the 2,000-batch replay while this baseline persists.
+2. In a short measurement window, pause the synthetic market/load source first, if it is active, and verify that no new test events are being produced. Do not purge Kafka or alter its retention.
+3. If TaskManager remains above 80% memory or CPU remains saturated, pause the two Flink jobs (`market-pulse-job` and `pms-price-engine`) for the isolated S3 sink benchmark. This temporarily stops live price/market processing; resume them after the benchmark. This step has not been performed.
+4. Wait for Kafka clients to reconnect and take at least three resource samples, spaced 30 seconds apart. Require TaskManager memory below 80% of its 3-GiB limit, no rising memory trend, and no new request-timeout/reconnect messages.
+5. Run the fixed-offset replay with batch 2,000, a separate PostgreSQL checkpoint identity, and a separate S3 benchmark prefix. Sample consumer and TaskManager memory at 5-10 second intervals, capture start/end offsets and elapsed time, and stop if TaskManager crosses 80% or the consumer exceeds its 768-MiB limit.
+6. Resume the Flink jobs and confirm their states, price updates, Kafka lag, and resource levels.
+
+Pausing the Flink jobs is proposed only for an isolated sink-capacity comparison. It would not measure producer-versus-consumer behavior under simultaneous live production. A separate sustained-load test should follow after this sink benchmark, with a deliberately bounded producer rate and explicit Kafka disk/lag guardrails.
+
+## 19. Controlled Bronze sink replay with batch size 2,000
+
+The user approved stabilizing Flink and measuring the S3 sink. The replay used a separate checkpoint identity and S3 prefix; production Bronze objects and checkpoint were not overwritten. The range was the same retained Kafka range as the prior 1,500 replay: `[163122, 193963)`.
+
+### 19.1 Pause Flink jobs with savepoints
+
+The two running jobs were drained and stopped through Flink's stop-with-savepoint CLI. Commands and results:
+
+```sh
+docker exec pms-engine-application-flink-jobmanager-1 /opt/flink/bin/flink stop -d -p file:///checkpoints/benchmark-maintenance-20270101 fdae8ce0fde689185a499495cad89caa -m flink-jobmanager:8081
+```
+
+```text
+Draining job "fdae8ce0fde689185a499495cad89caa" with a CANONICAL savepoint.
+Triggering stop-with-savepoint for job fdae8ce0fde689185a499495cad89caa.
+Savepoint completed. Path: file:/checkpoints/benchmark-maintenance-20270101/savepoint-fdae8c-509d054a873b
+```
+
+```sh
+docker exec pms-engine-application-flink-jobmanager-1 /opt/flink/bin/flink stop -d -p file:///checkpoints/benchmark-maintenance-20270101 cbee082aa4577a4fee4058f8149e9356 -m flink-jobmanager:8081
+```
+
+```text
+Draining job "cbee082aa4577a4fee4058f8149e9356" with a CANONICAL savepoint.
+Triggering stop-with-savepoint for job cbee082aa4577a4fee4058f8149e9356.
+Savepoint completed. Path: file:/checkpoints/benchmark-maintenance-20270101/savepoint-cbee08-0a087015a2b4
+```
+
+Thirty seconds later, the Flink overview showed both original jobs `FINISHED`, with zero running tasks. Resource sample:
+
+```text
+flink-taskmanager   1.71GiB / 3GiB   0.21%
+lakehouse-consumer  60.73MiB / 768MiB 0.06%
+price-history-projector 38.08MiB / 256MiB 126.91%
+```
+
+Two more samples, each 30 seconds apart:
+
+```text
+sample 2: flink-taskmanager 1.706GiB / 3GiB 0.27%; lakehouse-consumer 60.72MiB / 768MiB 0.08%; projector 38.08MiB / 256MiB 125.35%
+sample 3: flink-taskmanager 1.706GiB / 3GiB 0.27%; lakehouse-consumer 60.72MiB / 768MiB 0.07%; projector 38.08MiB / 256MiB 125.79%
+```
+
+The previous TaskManager memory baseline of 2.441 GiB and ~105% CPU fell to 1.706 GiB and under 0.3% CPU after the jobs were drained. The history consumer log showed no output during the recent-log check, so there were no recent request-timeout entries in that check.
+
+### 19.2 Benchmark readiness
+
+Command:
+
+```sh
+docker exec pms-engine-application-lakehouse-consumer-1 /bin/sh -lc 'printf "credential_expiration="; printenv PMS_HISTORY_CREDENTIAL_EXPIRATION; printf "consumer="; printenv PMS_PRICE_HISTORY_CONSUMER'
+```
+
+Result:
+
+```text
+credential_expiration=2027-01-01T16:14:11+00:00
+consumer=pms-price-history-bronze-v1
+```
+
+The isolated 2,000-batch Kafka/PostgreSQL readiness check was:
+
+```sh
+docker exec \
+  -e PMS_PRICE_HISTORY_CONSUMER=pms-price-history-bronze-bench-2000 \
+  -e PMS_HISTORY_BATCH_SIZE=2000 \
+  -e PMS_HISTORY_BRONZE_PREFIX=warehouse/benchmark/bronze-batch-2000-20270101 \
+  -e PMS_HISTORY_ALLOW_RETAINED_START=true \
+  pms-engine-application-lakehouse-consumer-1 \
+  /app/.venv/bin/python /app/pms-history/bronze_consumer.py --check
+```
+
+Result:
+
+```text
+Starting new history consumer at retained Kafka offset 163122; earlier events need a source backfill
+Kafka Bronze readiness OK: topic=price-decision-events.v1 partition=0 next_offset=163122
+```
+
+The warning is expected for a new benchmark identity: the topic retains from 163122, not offset zero. The test only replays the retained interval; no claim is made about events before the retained beginning.
+
+### 19.3 Start and observe the 2,000-batch replay
+
+Command:
+
+```sh
+docker exec -it \
+  -e PMS_PRICE_HISTORY_CONSUMER=pms-price-history-bronze-bench-2000 \
+  -e PMS_HISTORY_BATCH_SIZE=2000 \
+  -e PMS_HISTORY_BRONZE_PREFIX=warehouse/benchmark/bronze-batch-2000-20270101 \
+  -e PMS_HISTORY_ALLOW_RETAINED_START=true \
+  pms-engine-application-lakehouse-consumer-1 \
+  /app/.venv/bin/python /app/pms-history/bronze_consumer.py
+```
+
+Ready log:
+
+```text
+2027-01-01 15:36:29,459 INFO Bronze consumer ready; topic=price-decision-events.v1 partition=0 next_offset=163122 batch_size=2000 bucket=pms-demo-history-20261228105830889900000001 prefix=warehouse/benchmark/bronze-batch-2000-20270101
+```
+
+Batch logs:
+
+```text
+2027-01-01 15:36:31,115 INFO Bronze batch persisted; records=2000 objects=1 compressed_bytes=382662 next_offset=165122 write_ms=736
+2027-01-01 15:36:32,558 INFO Bronze batch persisted; records=2000 objects=1 compressed_bytes=412365 next_offset=167122 write_ms=404
+2027-01-01 15:36:33,944 INFO Bronze batch persisted; records=2000 objects=1 compressed_bytes=470418 next_offset=169122 write_ms=322
+2027-01-01 15:36:35,381 INFO Bronze batch persisted; records=2000 objects=1 compressed_bytes=473693 next_offset=171122 write_ms=298
+2027-01-01 15:36:36,830 INFO Bronze batch persisted; records=2000 objects=1 compressed_bytes=471573 next_offset=173122 write_ms=370
+2027-01-01 15:36:38,252 INFO Bronze batch persisted; records=2000 objects=1 compressed_bytes=472802 next_offset=175122 write_ms=287
+2027-01-01 15:36:39,630 INFO Bronze batch persisted; records=2000 objects=1 compressed_bytes=471775 next_offset=177122 write_ms=286
+2027-01-01 15:36:41,032 INFO Bronze batch persisted; records=2000 objects=1 compressed_bytes=472740 next_offset=179122 write_ms=312
+2027-01-01 15:36:42,565 INFO Bronze batch persisted; records=2000 objects=1 compressed_bytes=472180 next_offset=181122 write_ms=379
+2027-01-01 15:36:43,924 INFO Bronze batch persisted; records=2000 objects=1 compressed_bytes=471522 next_offset=183122 write_ms=287
+2027-01-01 15:36:45,375 INFO Bronze batch persisted; records=2000 objects=1 compressed_bytes=473529 next_offset=185122 write_ms=300
+2027-01-01 15:36:46,883 INFO Bronze batch persisted; records=2000 objects=2 compressed_bytes=439441 next_offset=187122 write_ms=480
+2027-01-01 15:36:48,209 INFO Bronze batch persisted; records=2000 objects=1 compressed_bytes=416191 next_offset=189122 write_ms=350
+2027-01-01 15:36:49,609 INFO Bronze batch persisted; records=2000 objects=1 compressed_bytes=463206 next_offset=191122 write_ms=349
+2027-01-01 15:36:50,985 INFO Bronze batch persisted; records=2000 objects=1 compressed_bytes=453868 next_offset=193122 write_ms=318
+2027-01-01 15:36:56,697 INFO Bronze batch persisted; records=841 objects=1 compressed_bytes=169609 next_offset=193963 write_ms=264
+```
+
+From ready at 15:36:29.459 to final checkpoint at 15:36:56.697, the replay took 27.238 seconds for 30,841 records, about 1,132 records/second. Logged S3 write duration ranged from 264 to 736 ms. One full batch crossed a Kafka timestamp date boundary, so it wrote two objects.
+
+A live resource sample during this replay was:
+
+```text
+flink-taskmanager   1.706GiB / 3GiB   0.75%
+lakehouse-consumer  162.7MiB / 768MiB 69.30%
+price-history-projector 38.08MiB / 256MiB 126.28%
+```
+
+The 162.7-MiB observation is one sample during the replay, not a continuous peak measurement. It is about 21.2% of the consumer's 768-MiB container limit. The benchmark process was then interrupted while idle in `consumer.poll()` after it had already persisted and checkpointed the full retained range; the temporary process exited 130 on Ctrl-C. The production Bronze consumer remained running.
+
+### 19.4 Read back objects and checkpoint
+
+The first verification command failed before touching S3 because running Python on stdin did not add `/app/pms-history` to `sys.path`:
+
+```text
+ModuleNotFoundError: No module named 'history_checkpoint'
+```
+
+The read-only verification was rerun after adding that path. Result:
+
+```text
+objects=17|compressed_bytes=6987574|rows=30841|unique_offsets=30841|first_offset=163122|last_offset=193962|hour_paths=0|audit_fields=True
+checkpoint=193963
+```
+
+All replayed offsets are unique; `_loaded_at` and `resource_name` are present. The benchmark objects are under `warehouse/benchmark/bronze-batch-2000-20270101/`, separate from the production Bronze prefix.
+
+### 19.5 Restore Flink jobs and verify
+
+The first restore command omitted the Compose overlay that defines Kafka and failed without changing containers:
+
+```text
+docker compose -f compose.yml -f compose.engine.yml --profile engine run --rm --no-deps ... flink-submit
+service "flink-jobmanager" depends on undefined service "kafka": invalid compose project
+```
+
+The corrected command included the CDC overlay and restored each job from its own savepoint:
+
+```sh
+docker compose -f compose.yml -f compose.cdc.yml -f compose.engine.yml \
+  --profile cdc --profile engine run --rm --no-deps \
+  -e FLINK_JOB_RESTORE_SAVEPOINT=file:/checkpoints/benchmark-maintenance-20270101/savepoint-cbee08-0a087015a2b4 \
+  -e MARKET_PULSE_JOB_RESTORE_SAVEPOINT=file:/checkpoints/benchmark-maintenance-20270101/savepoint-fdae8c-509d054a873b \
+  flink-submit
+```
+
+Flink reported these new job IDs:
+
+```text
+pms-price-engine: 2b3ed40c180b29bc487b9d0f3d3a8fd5
+market-pulse-job: 1f7bca7584817703f5e53868d1e5f32a
+```
+
+The first post-restore sample showed both jobs `RUNNING` (17/17 and 7/7 tasks), TaskManager 2.305 GiB / 3 GiB and 5.40% CPU. Thirty seconds later both remained `RUNNING`; resource sample:
+
+```text
+flink-taskmanager   2.291GiB / 3GiB   2.13%
+lakehouse-consumer  60.86MiB / 768MiB 0.07%
+price-history-projector 38.08MiB / 256MiB 127.63%
+```
+
+The recent-log filter for Kafka timeout strings returned no lines after restoration. The TaskManager remains below the 80% memory guardrail in these post-restore samples, though it is close at about 76-77%.
+
+### 19.6 Comparison and conclusion
+
+The 1,500 and 2,000 replays both covered the same 30,841 retained records, but they were not run under identical system conditions: the 1,500 run had both Flink jobs active; the 2,000 run was isolated after saving/stopping those jobs. Therefore this is directional evidence, not a perfectly controlled A/B test.
+
+| Bronze batch | Duration | Approx. rate | S3 objects | Compressed bytes | Memory observation |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 1,500 | 23.004 s | 1,341 records/s | 22 | 6,994,364 | 96.66 MiB at completion; no continuous peak sample |
+| 2,000 | 27.238 s | 1,132 records/s | 17 | 6,987,574 | 162.7 MiB in one in-flight sample; no continuous peak sample |
+
+The 2,000-batch replay did **not** show a material throughput improvement; its observed total replay rate was about 16% lower than the earlier 1,500 run. The available memory samples do not prove a peak-to-peak comparison, but 2,000 used more memory in the sample we captured and did not improve throughput. Keep **1,500** as the default.
+
+This replay measures how quickly one consumer can catch up on a fixed retained backlog while the Flink jobs are paused. It does not establish sustained producer-versus-consumer behavior under simultaneous live production. To validate that final objective, run a separate bounded-load test after the system is idle/stable, recording producer rate, S3-confirmed consumer rate, Kafka lag and disk use over time. Do not purge Kafka as part of that test.
+
+## 20. Bounded producer-to-Bronze measurement (2027-01-01)
+
+### 20.1 Starting state and credential check
+
+The stack was running with both Flink jobs, Bronze, Kafka, PostgreSQL, and LocalStack. The synthetic market simulator was not running. Resource sample before adding input:
+
+```text
+flink-taskmanager   2.29GiB / 3GiB   1.10%
+lakehouse-consumer  60.13MiB / 768MiB 0.07%
+price-history-projector 38.08MiB / 256MiB 126.96%
+kafka               500.9MiB / 7.75GiB 0.51%
+```
+
+Offset baseline at 2027-01-01 16:18:45Z:
+
+```text
+price-decision-events.v1 earliest=163122 end=193963
+Bronze next_offset=193963
+```
+
+At 16:19:55Z, before market input:
+
+```text
+market-price-bridge.v1 end=448400
+price-decision-events.v1 end=193963
+Bronze next_offset=193963
+```
+
+The renewal script reported the live session valid until `2027-01-01T16:57:01Z`; no credential restart was needed. No credentials were printed or added to files.
+
+### 20.2 Short full-stack preflight and discovered submit-image mismatch
+
+The configured market simulator command was:
+
+```sh
+docker compose -f compose.yml -f compose.cdc.yml -f compose.engine.yml \
+  --profile cdc --profile engine --profile market-simulator \
+  run -d --rm --no-deps market-kafka-simulator
+```
+
+It uses `MARKET_SIMULATOR_TICK_INTERVAL_SECONDS=8`. On the first short attempt, four ticks published 288 events to `market-price-bridge.v1`. The market topic advanced `448400 → 448688`, but decisions stayed at `193963`. The TaskManager sample was `2.573GiB / 3GiB` (85.8%) and the simulator was stopped immediately after crossing the 80% test guardrail. By the time the simulator was stopped, a further 288 events had entered Kafka: the source topic end was `448976`. No topic or S3 data was deleted.
+
+The price job then failed repeatedly with:
+
+```text
+AttributeError: 'DynamoDbSinkFunction' object has no attribute 'kafka_bootstrap'
+```
+
+Its input consumer group was behind at offset `448400`, with log end `448976` (lag 576). Investigation showed the job had been submitted from `compose.engine.yml` without `compose.price-history.yml`. The JobManager/TaskManager were using `pms-platform-flink-history:0.1`, which applies the Kafka publishing patch, while the submit container came from the upstream image. The serialized Python sink object therefore lacked fields required by the patched runtime.
+
+The failing job was canceled and restored from the existing savepoint using the correct patched overlay:
+
+```sh
+docker compose -f compose.yml -f compose.cdc.yml -f compose.engine.yml -f compose.price-history.yml \
+  --profile cdc --profile engine run --rm --no-deps \
+  -e FLINK_JOB_RESTORE_SAVEPOINT=file:/checkpoints/benchmark-maintenance-20270101/savepoint-cbee08-0a087015a2b4 \
+  flink-submit
+```
+
+It was submitted as job `b15baabcb7b3e146fa24b7ad692ff612`. It replayed the 576 retained market events, emitted 960 price-decision records, and Bronze advanced to `194923`. The price job was `RUNNING` with all 17 tasks. The `market-pulse-job` was then paused with a savepoint to keep the TaskManager below the test memory guardrail during the sink-focused window.
+
+### 20.3 Isolated sustained window: price engine plus Bronze
+
+The price engine and Bronze consumer remained active; `market-pulse-job` was paused. The market simulator ran at its configured eight-second tick. Its container was started with the command above and later stopped with:
+
+```sh
+docker stop --time 10 pms-engine-application-market-kafka-simulator-run-19093fb6639a
+```
+
+The simulator started at approximately 16:29:22Z and stopped at 16:37:59Z (about 517 seconds). At the start, source end was 448976 and decision end/checkpoint were both 194923. At stop:
+
+```text
+market-price-bridge.v1 end=452216       (+3,240 source events)
+price-decision-events.v1 end=200319     (+5,396 price decisions at this sample)
+Bronze next_offset=200203               (116 behind at this instant)
+```
+
+The writer persisted the remaining batch on its next flush. At 16:38:03Z:
+
+```text
+price-decision-events.v1 end=200323
+Bronze next_offset=200323
+```
+
+The four additional decision records were already in the stream after the stop sample; after the final flush the checkpoint exactly matched log end. This is one partition, so the end/checkpoint delta is the measured sink lag. The partial difference of 116 records at the stop sample was one in-flight batch, not a growing retained backlog.
+
+The approximate source rate during the simulator window was `3,240 / 517s = 6.3 market events/s` (about 376/min). The engine produced about 5,400 decision events over the window and final flush, roughly 10.4 decisions/s (about 620/min). Bronze confirmed the same 5,400 offsets and caught up after the final flush. At a sampled 60-second interval near the end, decisions advanced by 956 while the checkpoint advanced by 840 at the instant; its next 120-record batch took the checkpoint to the log end about four seconds later.
+
+Representative Bronze batch writes during the sustained window were 120 records each, with S3 PUT/write times around 299–444 ms (one observed batch 764 ms). Since the live event rate was far below 1,500 records per batch, the five-second flush interval emitted smaller objects; the batch-size ceiling was not reached. No new S3 timeout or Bronze write error was observed.
+
+Resource samples with only the price engine job active were stable around:
+
+```text
+flink-taskmanager   2.285–2.308GiB / 3GiB (76–77%)   104–120% CPU
+lakehouse-consumer  67.8–68.1MiB / 768MiB
+kafka               about 484–485MiB / 7.75GiB
+```
+
+Docker CPU percentages are expressed relative to one core; values near 105% represent roughly one busy core, not 105% of the whole Mac. Memory stayed below the 80% guardrail in this isolated window.
+
+### 20.4 Full-stack memory and recovery checks
+
+The `market-pulse-job` was restored from savepoint `file:/checkpoints/benchmark-load-20270101/savepoint-1f7bca-00555fb3b31f`. The correct `compose.price-history.yml` overlay was used so the submitter and runtime both use the patched image. Both jobs were confirmed `RUNNING` with 17/17 and 7/7 tasks. The market simulator remained stopped.
+
+With both Flink jobs active and no injected market load, repeated samples were about `2.555–2.575GiB / 3GiB` (85–86%) and around 105% CPU. This is above the earlier 80% memory guardrail. The task manager has a 3-GiB limit; its process RSS included one Java process around 1.76 GiB and Python workers around 460 MiB and 393 MiB. The isolated price-engine-plus-Bronze test fit below 80%, but the complete pair of Python Flink jobs did not. No additional producer load was run with both jobs active.
+
+The UI price-history projector had separately exited at 16:24Z after Kafka returned `UnknownMemberIdError` while committing; `OOMKilled=false`. It was restarted with `docker compose ... up -d --no-deps price-history-projector`, projected the retained decisions, and caught up:
+
+```text
+pms-ui-price-history-v1 current_offset=200323 log_end=200323 lag=0
+Bronze next_offset=200323
+price-decision-events.v1 end=200323
+```
+
+Latest sampled Kafka log-directory sizes were:
+
+```text
+market-price-bridge.v1-0       230488 KiB
+price-decision-events.v1-0     194700 KiB
+```
+
+The decision topic has a configured 2-GiB per-partition byte cap; its sampled directory size was about 9.3% of that cap. These are final sizes only; a pre-test size baseline was not recorded, so this run does not estimate incremental bytes per second. No Kafka records were purged.
+
+### 20.5 Decision supported by this run
+
+For the synthetic market generator at its configured tick, the single price-engine-to-Bronze path kept up over the approximately nine-minute window: the final S3 checkpoint reached the output-topic end, and the UI projection also reached that offset. This supports that Bronze is not the bottleneck at this tested rate when one Flink job is active.
+
+It does not validate the full stack under load: both Flink jobs together used 85–86% of the 3-GiB TaskManager limit even after the generator stopped, and the first attempt crossed 80% after a few ticks. Therefore the next full-stack load test is blocked on a resource decision or memory optimization (for example reducing PyFlink worker memory or assigning more TaskManager capacity). The market simulator is stopped; both Flink jobs, Bronze, Kafka, and the UI projector are restored/running, and Bronze/UI offsets are caught up at 200323.

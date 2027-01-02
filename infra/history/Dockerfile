@@ -7,5 +7,6 @@ COPY infra/engine/uv.lock /app/uv.lock
 RUN uv sync --frozen --package lakehouse-consumer && \
     uv pip install --python /app/.venv/bin/python 'psycopg[binary]==3.2.9' 'kafka-python==2.2.3' 'boto3==1.38.23'
 COPY infra/history/run_postgres_catalog.py infra/history/history_checkpoint.py \
-     infra/history/kafka_consumer.py infra/history/bronze_consumer.py /app/pms-history/
+     infra/history/kafka_consumer.py infra/history/bronze_consumer.py \
+     infra/history/history_recovery.py /app/pms-history/
 CMD ["/app/.venv/bin/python", "/app/pms-history/run_postgres_catalog.py"]

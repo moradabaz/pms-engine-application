@@ -13,7 +13,7 @@ services:
       PMS_PRICE_HISTORY_TOPIC: price-decision-events.v1
       PMS_PRICE_HISTORY_PROJECTION_GROUP: pms-ui-price-history-v1
     command: ["python", "scripts/project_price_history.py"]
-    restart: unless-stopped
+    restart: "no"
   api:
     environment:
       PMS_DYNAMODB_ENDPOINT: http://localstack:4566
@@ -30,15 +30,15 @@ services:
     entrypoint: ['/bin/sh', '/scripts/create_engine_topics.sh']
   localstack:
     image: localstack/localstack:3.4
+    mem_limit: 3g
     profiles: [engine]
     environment:
-      SERVICES: kinesis,s3,dynamodb,dynamodbstreams
+      SERVICES: s3,dynamodb,dynamodbstreams
       AWS_DEFAULT_REGION: eu-west-1
-      KINESIS_PROVIDER: kinesalite
       PERSISTENCE: '1'
     volumes:
       - localstack-data:/var/lib/localstack
-      - ./vendor/pms-price-engine/infra/localstack/init-aws.sh:/etc/localstack/init/ready.d/init-aws.sh:ro
+      - ./infra/localstack/init-platform-aws.sh:/etc/localstack/init/ready.d/10-platform-init-aws.sh:ro
     healthcheck:
       test: ['CMD-SHELL', 'awslocal dynamodb describe-table --table-name price_decision >/dev/null 2>&1 && awslocal s3api head-bucket --bucket pms-iceberg >/dev/null 2>&1']
       interval: 10s
@@ -58,7 +58,7 @@ services:
       MARKET_INGESTOR_FORECAST_DAYS: "30"
       AWS_ACCESS_KEY_ID: test
       AWS_SECRET_ACCESS_KEY: test
-    restart: unless-stopped
+    restart: "no"
   kinesis-kafka-bridge:
     image: infra-kinesis-kafka-bridge:latest
     build:
@@ -73,13 +73,13 @@ services:
       BRIDGE_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       AWS_ACCESS_KEY_ID: test
       AWS_SECRET_ACCESS_KEY: test
-    restart: unless-stopped
+    restart: "no"
   market-kafka-simulator:
     image: infra-kinesis-kafka-bridge:latest
     build:
       context: ./vendor/pms-price-engine
       dockerfile: services/kinesis-kafka-bridge/Dockerfile
-    profiles: [engine]
+    profiles: [market-simulator]
     depends_on:
       kafka: {condition: service_healthy}
       engine-topics: {condition: service_completed_successfully}
@@ -87,10 +87,11 @@ services:
       PYTHONPATH: /app/libs/shared-schemas/src:/app/services/market-ingestor/src
       KAFKA_BOOTSTRAP: kafka:29092
       MARKET_SIMULATOR_TICK_INTERVAL_SECONDS: "8"
+      MARKET_SIMULATOR_SLOW_EVERY_TICKS: ${MARKET_SIMULATOR_SLOW_EVERY_TICKS:-5}
     volumes:
       - ./scripts/demo_market_to_kafka.py:/scripts/demo_market_to_kafka.py:ro
     entrypoint: ['/app/.venv/bin/python', '/scripts/demo_market_to_kafka.py']
-    restart: unless-stopped
+    restart: "no"
   checkpoint-init:
     image: alpine:3.20
     profiles: [engine]
@@ -100,6 +101,7 @@ services:
     entrypoint: ['/bin/sh', '-c', 'chown 9999:9999 /checkpoints']
   flink-jobmanager:
     image: pms-flink-pyflink:2.3.0
+    mem_limit: 3g
     build:
       context: ./vendor/pms-price-engine
       dockerfile: streaming/flink-jobs/Dockerfile
@@ -120,8 +122,8 @@ services:
         s3.access-key: test
         s3.secret-key: test
       FLINK_JOB_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-      FLINK_JOB_KAFKA_CONSUMER_GROUP_ID: pms-price-rebuild-live-v2
-      FLINK_JOB_PAYMENT_EVENTS_TOPIC: price-engine-payment-replay-live.v2
+      FLINK_JOB_KAFKA_CONSUMER_GROUP_ID: ${FLINK_JOB_KAFKA_CONSUMER_GROUP_ID:-pms-price-rebuild-live-v4}
+      FLINK_JOB_PAYMENT_EVENTS_TOPIC: ${FLINK_JOB_PAYMENT_EVENTS_TOPIC:-price-engine-payment-replay-live.v4}
       FLINK_JOB_DYNAMODB_ENDPOINT_URL: http://localstack:4566
       FLINK_JOB_S3_ENDPOINT_URL: http://localstack:4566
       FLINK_JOB_CHECKPOINT_STORAGE_PATH: file:///checkpoints/price-engine-payment-replay
@@ -141,6 +143,7 @@ services:
       retries: 30
   flink-taskmanager:
     image: pms-flink-pyflink:2.3.0
+    mem_limit: 3g
     profiles: [engine]
     command: taskmanager
     depends_on:
@@ -172,8 +175,8 @@ services:
       - flink-checkpoints:/checkpoints
     environment:
       FLINK_JOB_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-      FLINK_JOB_KAFKA_CONSUMER_GROUP_ID: pms-price-rebuild-live-v2
-      FLINK_JOB_PAYMENT_EVENTS_TOPIC: price-engine-payment-replay-live.v2
+      FLINK_JOB_KAFKA_CONSUMER_GROUP_ID: ${FLINK_JOB_KAFKA_CONSUMER_GROUP_ID:-pms-price-rebuild-live-v4}
+      FLINK_JOB_PAYMENT_EVENTS_TOPIC: ${FLINK_JOB_PAYMENT_EVENTS_TOPIC:-price-engine-payment-replay-live.v4}
       FLINK_JOB_DYNAMODB_ENDPOINT_URL: http://localstack:4566
       FLINK_JOB_S3_ENDPOINT_URL: http://localstack:4566
       FLINK_JOB_CHECKPOINT_STORAGE_PATH: file:///checkpoints/price-engine-payment-replay
@@ -188,7 +191,7 @@ services:
       MARKET_PULSE_JOB_PARALLELISM: '1'
       AWS_ACCESS_KEY_ID: test
       AWS_SECRET_ACCESS_KEY: test
-    restart: on-failure
+    restart: "no"
   lakehouse-consumer:
     image: infra-lakehouse-consumer:latest
     build:
@@ -204,7 +207,7 @@ services:
       AWS_SECRET_ACCESS_KEY: test
     volumes:
       - lakehouse-catalog:/data/catalog
-    restart: unless-stopped
+    restart: "no"
 volumes:
   localstack-data:
   lakehouse-catalog:

@@ -1,0 +1,7 @@
+# Opt-in overlay for the experimental LocalStack Kinesis path only.
+services:
+  localstack:
+    environment:
+      SERVICES: kinesis,s3,dynamodb,dynamodbstreams
+    volumes:
+      - ./vendor/pms-price-engine/infra/localstack/init-aws.sh:/etc/localstack/init/ready.d/20-reference-init-aws.sh:ro

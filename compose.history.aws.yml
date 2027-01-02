@@ -15,6 +15,7 @@ services:
       - ./infra/history/kafka_consumer.py:/app/pms-history/kafka_consumer.py:ro
       - ./infra/history/history_checkpoint.py:/app/pms-history/history_checkpoint.py:ro
       - ./infra/history/bronze_consumer.py:/app/pms-history/bronze_consumer.py:ro
+      - ./infra/history/history_recovery.py:/app/pms-history/history_recovery.py:ro
       - ./scripts/backfill_price_decisions_to_kafka.py:/scripts/backfill_price_decisions_to_kafka.py:ro
     environment:
       LAKEHOUSE_CONSUMER_DYNAMODB_ENDPOINT_URL: http://localstack:4566

@@ -4,10 +4,19 @@ Before operating the connected pricing stack, complete the [price pipeline prefl
 
 Steps 1–6 describe the base PMS stack only. For the connected pricing and real-S3 history deployment, consult [history recovery](history-recovery.md) before stopping or recreating services; the base-only commands do not restore the full demo.
 
-1. Run `docker compose up --build -d --wait` from the repository root.
-2. Open `http://127.0.0.1:8090`, select a portfolio and open **Calendar**. The simulator creates initial reservations and periodically creates or cancels simulated bookings. Click a calendar cell to inspect a stay or create a manual reservation.
-3. Inspect service status with `docker compose ps` and logs with `docker compose logs api postgres simulator`.
-4. Stop without deleting data using `docker compose stop`. Restart with `docker compose up -d`.
+Start the dashboard on demand, without starting reservation generation:
+
+```sh
+docker compose up --build -d --wait postgres api
+```
+
+Open `http://127.0.0.1:8090`, select a portfolio and open **Calendar**. To enable synthetic reservations and cancellations for a demo session, start that worker explicitly:
+
+```sh
+docker compose --profile reservation-simulator up --build -d --wait simulator
+```
+
+Inspect service status with `docker compose ps` and logs with `docker compose logs api postgres simulator`. Stop workers before the base services with `docker compose stop simulator api postgres`. Compose workers use `restart: "no"`: Docker Desktop will not relaunch them after a host restart, and a failed worker must be inspected before an operator starts it again. Re-run the preflight before starting the connected pricing stack.
 5. Check applied migrations with `docker compose exec postgres psql -U pms -d pms -c 'TABLE pms_meta.migrations'`.
 6. Run the API smoke tests with `python3 tests/smoke.py`. Run `npm ci` followed by `npm run test:ui` for the navigation and calendar DOM test. Tests create and cancel sample stays, strategies and manual overrides in the demo database.
 
@@ -31,7 +40,7 @@ After the observed loss, both Flink jobs were cancelled and resubmitted with new
 
 A later recovery attempt reproduced another failure: the emulated Kinesis subprocess exited with `JavaScript heap out of memory`, even after reducing the market event rate to one target night per five seconds. The market ingestor and Kinesis-to-Kafka bridge were stopped to prevent a restart loop. Without these producers, no fresh market events arrive and the API eventually withholds old prices. Diagnose or replace the Kinesis emulation before resuming the live demo; do not interpret a running Flink job as proof of end-to-end availability.
 
-The default experimental `engine` profile now uses `market-kafka-simulator`: it calls the original market generator and publishes its synthetic events directly to the existing Kafka market topic. This bypasses the failing Kinesis emulation and is not a Kinesis recovery test. The original ingestor and bridge remain under the separate `kinesis` profile and should not run alongside the direct simulator, because that would duplicate market events. The history consumer subsequently moved to Kafka and real S3 as described below.
+The direct `market-kafka-simulator` is opt-in under the separate `market-simulator` profile. It calls the original market generator and publishes synthetic events directly to the existing Kafka market topic. This bypasses the failing Kinesis emulation and is not a Kinesis recovery test. The regular LocalStack engine starts only S3 and DynamoDB services; the experimental Kinesis path additionally requires `compose.kinesis.yml` with the separate `kinesis` profile. Do not start it alongside the direct simulator because that would duplicate market events. The history consumer subsequently moved to Kafka and real S3 as described below.
 
 A limited recovery rehearsal restarted the Flink task manager after both jobs completed checkpoints. The price job log recorded restoration from checkpoint 4 on the shared volume, both jobs returned to `RUNNING`, and the pricing API again returned recommendations. This verifies one worker-restart scenario only; it does not verify a job-manager/host restart, full replay, correctness under out-of-order writes, LocalStack persistence or Iceberg recovery.
 

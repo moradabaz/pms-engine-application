@@ -8,7 +8,7 @@ from kafka import KafkaConsumer, KafkaProducer, TopicPartition
 
 bootstrap = os.getenv('PMS_KAFKA_BOOTSTRAP', 'kafka:29092')
 source = os.getenv('PMS_PAYMENT_SOURCE_TOPIC', 'payment-events.v1')
-target = os.getenv('PMS_PAYMENT_REPLAY_TOPIC', 'price-engine-payment-replay-live.v2')
+target = os.getenv('PMS_PAYMENT_REPLAY_TOPIC', 'price-engine-payment-replay-live.v4')
 partition = TopicPartition(source, 0)
 target_partition = TopicPartition(target, 0)
 consumer = KafkaConsumer(bootstrap_servers=bootstrap, group_id=None,

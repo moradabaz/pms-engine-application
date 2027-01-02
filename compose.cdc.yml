@@ -54,6 +54,6 @@ services:
     volumes:
       - ./infra/connect/connector.json:/app/infra/connect/connector.json:ro
     command: ['python', 'scripts/register_connector.py']
-    restart: on-failure
+    restart: "no"
 volumes:
   kafka-data:
